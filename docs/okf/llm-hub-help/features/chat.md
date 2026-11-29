@@ -29,6 +29,8 @@ Vault tools let the AI read, create, search, rename, edit, and delete notes and 
 - Vault: read only - allows Vault search and reading, but blocks note/folder creation, editing, deletion, and renaming. External MCP and skill tools retain their own permissions.
 - Vault: off - no vault tools.
 
+Each of your messages has a fork button (shown on hover). It starts a new chat that carries over the conversation before that message and puts the message, with its attachments, back in the input so you can edit it and send it again. The original chat stays unchanged.
+
 Each chat request ends its system prompt with the current local date and time, for example `2026-11-29 (Sunday) 09:40 (UTC+09:00)`, so the model can answer questions about today and resolve relative dates. It is recalculated for every request, so a chat that continues past midnight uses the new date. Before it come the base system prompt from settings and then the `systemPrompt` files of active skills. CLI providers that resume a session receive the system prompt only when the session starts.
 
 # Live Voice Conversation

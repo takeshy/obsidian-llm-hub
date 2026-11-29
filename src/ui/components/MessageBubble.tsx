@@ -13,6 +13,8 @@ interface MessageBubbleProps {
   onApplyEdit?: () => Promise<void>;
   onDiscardEdit?: () => void;
   app: App;
+  /** Starts a new chat from this user message. */
+  onFork?: () => void;
   localLlmConfigs?: LocalLlmConfig[];
   skillsFolder?: string;
 }

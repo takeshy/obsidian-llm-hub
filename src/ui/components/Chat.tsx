@@ -1,5 +1,5 @@
 import { getRagDecisionConfig } from "src/core/ragDecision";
-import { resolveChatFileMentions, messagesForModel, FILE_MENTION_TOOL_PROMPT } from "obsidian-llm-hub-common/chat";
+import { resolveChatFileMentions, messagesForModel, FILE_MENTION_TOOL_PROMPT, forkChatAt } from "obsidian-llm-hub-common/chat";
 import { Mic, Trash2 } from "lucide-react";
 import type { MouseEvent } from "react";
 import {
@@ -1260,6 +1260,32 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 	// Start new chat (works even while a stream is running – the old stream
 	// continues in the background and saves its result to history when done).
+	// Fork: a new chat with the history before a user message, and that message
+	// back in the input to edit and send again. The original chat is untouched.
+	const forkFromMessage = (messageIndex: number) => {
+		if (isLoading || liveCallRef.current) return;
+		const fork = forkChatAt(messages, messageIndex);
+		if (!fork) return;
+		leaveCurrentChat();
+		const newChatId = generateChatId();
+		setCurrentChatId(newChatId);
+		// A CLI session remembers the whole original chat; the fork resends its
+		// own history instead of resuming that session.
+		setCliSession(null);
+		if (persistentCliRef.current) {
+			persistentCliRef.current.terminate();
+			persistentCliRef.current = null;
+		}
+		setMessages(fork.history);
+		setStreamingContent("");
+		setStreamingThinking("");
+		setShowHistory(false);
+		inputAreaRef.current?.setInputValue(fork.draft.text);
+		if (fork.draft.attachments.length > 0) inputAreaRef.current?.addAttachments(fork.draft.attachments);
+		inputAreaRef.current?.focus();
+		if (fork.history.length > 0) void saveCurrentChat(fork.history, { chatId: newChatId, session: null });
+	};
+
 	const startNewChat = () => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
@@ -3646,6 +3672,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							onCreateDashboard={handleCreateDashboard}
 							onAskLlmHubHelp={handleAskLlmHubHelp}
 							fileSkill={editorFileSkill}
+							onForkFromMessage={forkFromMessage}
 						/>
 
 							<div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
