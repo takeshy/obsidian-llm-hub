@@ -113,7 +113,7 @@ import {
 } from "obsidian-llm-hub-common/chat";
 import { runSkillWorkflow } from "obsidian-llm-hub-common/workflow";
 import { MAX_MARKER_AGENT_ITERATIONS, executeSkillScript, runSkillMarkers } from "src/core/skillScripts";
-import { discoverSkills, loadSkill, buildSkillSystemPrompt, collectSkillWorkflows, collectSkillScripts, type SkillMetadata, type LoadedSkill } from "src/core/skillsLoader";
+import { discoverSkills, loadSkill, buildSkillSystemPrompt, buildChatSystemPromptSuffix, watchSkillFiles, collectSkillWorkflows, collectSkillScripts, type SkillMetadata, type LoadedSkill } from "src/core/skillsLoader";
 import { DEFAULT_BUILTIN_SKILL_IDS, builtinFolderPath, restoredSkillPaths, prunedSkillPaths, getBuiltinSkillMetadata, fileSkillFor, type FileSkill } from "src/core/builtinSkills";
 import { buildBuiltinOkfSystemPrompt, buildOkfSystemPrompt, discoverOkfBundles, getBuiltinOkfBundle, isBuiltinOkfBundleId, type OkfBundle } from "src/core/okfLoader";
 import { executeReadOkfDocumentTool, READ_OKF_DOCUMENT_TOOL, READ_OKF_DOCUMENT_TOOL_NAME } from "src/core/okfDocumentTool";
@@ -648,8 +648,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	useEffect(() => {
 		refreshSkills();
 		plugin.settingsEmitter.on("skills-changed", refreshSkills);
+		// A skill created from chat (skill-creator) shows up without a reload.
+		const stopWatchingSkillFiles = watchSkillFiles(plugin.app, refreshSkills);
 		return () => {
 			plugin.settingsEmitter.off("skills-changed", refreshSkills);
+			stopWatchingSkillFiles();
 		};
 	}, [plugin, refreshSkills]);
 
@@ -1606,6 +1609,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						systemPrompt += ragSearchRunner?.systemPrompt ?? "";
 					}
 
+					// Last: the active skills' systemPrompt files, then the current
+					// date and time (computed per request so it survives midnight).
+					systemPrompt += await buildChatSystemPromptSuffix(plugin.app, cliLoadedSkills);
+
 					let stopped = false;
 					let receivedSessionId: string | null = null;
 
@@ -2067,6 +2074,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					systemPrompt += `\n\nThe Obsidian Vault tools are available through the obsidian-llm-hub-vault MCP server. Use them when the request requires vault access.`;
 				}
 
+				// Last: the active skills' systemPrompt files, then the current
+				// date and time (computed per request so it survives midnight).
+				// Kept separate so the RAG tool prompt below can still go before it.
+				const chatPromptSuffix = await buildChatSystemPromptSuffix(plugin.app, llmLoadedSkills);
+
 				// === Tools-enabled flow (OpenAI-compat function calling) ===
 				// Modern Local LLMs (LM Studio / vLLM / AnythingLLM with recent
 				// models) speak the OpenAI tools API. Try that first; on a
@@ -2123,7 +2135,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Kept out of `systemPrompt` itself: a tools rejection falls through to
 					// the marker flow below, which has no tool to offer.
 					if (ragSearchRunner) toolsBundle.push(RAG_SEARCH_TOOL);
-					const toolsSystemPrompt = ragSearchRunner ? systemPrompt + ragSearchRunner.systemPrompt : systemPrompt;
+					const toolsSystemPrompt = (ragSearchRunner ? systemPrompt + ragSearchRunner.systemPrompt : systemPrompt) + chatPromptSuffix;
 
 					const baseExecuteToolCall = async (name: string, args: Record<string, unknown>) => {
 						if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return await ragSearchRunner.run(args);
@@ -2296,7 +2308,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					for await (const chunk of localLlmChatStream(
 						llmConfig,
 						conversationHistory,
-						systemPrompt,
+						systemPrompt + chatPromptSuffix,
 						abortController.signal,
 						imageAttachments.length > 0 ? imageAttachments : undefined,
 						openCodeMcpUrl,
@@ -2575,6 +2587,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					tools.push(RAG_SEARCH_TOOL);
 					systemPrompt += ragSearchRunner?.systemPrompt ?? "";
 				}
+
+				// Last: the active skills' systemPrompt files, then the current
+				// date and time (computed per request so it survives midnight).
+				systemPrompt += await buildChatSystemPromptSuffix(plugin.app, apiLoadedSkills);
 
 				const apiSkillWorkflowMap = collectSkillWorkflows(apiLoadedSkills);
 				const apiSkillScriptMap = collectSkillScripts(apiLoadedSkills);

@@ -29,6 +29,8 @@ Vault tools let the AI read, create, search, rename, edit, and delete notes and 
 - Vault: read only - allows Vault search and reading, but blocks note/folder creation, editing, deletion, and renaming. External MCP and skill tools retain their own permissions.
 - Vault: off - no vault tools.
 
+Each chat request ends its system prompt with the current local date and time, for example `2026-11-29 (Sunday) 09:40 (UTC+09:00)`, so the model can answer questions about today and resolve relative dates. It is recalculated for every request, so a chat that continues past midnight uses the new date. Before it come the base system prompt from settings and then the `systemPrompt` files of active skills. CLI providers that resume a session receive the system prompt only when the session starts.
+
 # Live Voice Conversation
 
 The microphone in the chat header is available whenever an official Gemini or OpenAI API key is saved, independently of the normal chat model and text-model verification/enabled flags. Choose the Live provider, model, and voice in the dialog. Stop to switch and restart; earlier transcripts are retained. This is separate from the speech-popup voice-input loop. Before starting, choose whether to include the last 20 messages (at most 40,000 characters), read-only Vault access, and an optional RAG index. RAG can be used even with Vault access off. The user can interrupt the AI, mute, or finish the call.
