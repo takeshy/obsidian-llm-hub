@@ -2,6 +2,8 @@ import type { SharedTranslationKey } from "obsidian-llm-hub-common/i18n";
 
 // English translations (base language)
 export const en = {
+  "settings.chatRouting": "Select tools and skills per chat message",
+  "settings.chatRouting.desc": "Send the message, recent chat context, attachment names and candidate descriptions to the selected decision service before the main model runs. It chooses which enabled tools, skills and MCP servers to offer for that message, including none. Additional API charges may apply.",
   "settings.ragDecision": "RAG evaluation",
   "settings.ragDecisionModel": "Decision model",
   "settings.ragDecisionModel.desc": "Choose Jev or Gemini. Gemini uses a fixed decision model and only requires a saved provider API key. Chat model selections do not affect evaluation. Used by chat, RAG search, workflows, and Discord.",
@@ -69,7 +71,7 @@ export const en = {
   "settings.webSearch": "Web search",
   "settings.webSearch.provider": "Active provider",
   "settings.webSearch.native": "Built-in search (default)",
-  "settings.webSearch.desc": "Choose a search provider. Toggle web search in the chat search menu. Built-in search uses the selected model provider (OpenAI, Claude, or Grok) and requires a supported official API. External searches count toward the tool call limit; Tavily uses basic search with up to 5 results. Gemini requires a configured external search provider; otherwise web search stays off.",
+  "settings.webSearch.desc": "Choose a search provider. Toggle web search in the chat search menu. Built-in search uses the selected model provider (Gemini, OpenAI, Claude, or Grok) and requires a supported official API. External searches count toward the tool call limit; Tavily uses basic search with up to 5 results. Supported Gemini text chats search through Google and let you save the conversation manually.",
   "settings.webSearch.apiKey": "{{name}} API key",
   "settings.webSearch.apiKey.desc": "Follows the credential storage setting (plugin files or device-local SecretStorage).",
 

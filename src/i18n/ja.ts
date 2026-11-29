@@ -1,5 +1,7 @@
 // Japanese translations
 export const ja: Record<string, string> = {
+  "settings.chatRouting": "メッセージごとにツールとスキルを選ぶ",
+  "settings.chatRouting.desc": "メインモデルの実行前に、メッセージ・直近の会話・添付名・候補の説明を判定サービスに送信します。有効なツール・スキル・MCPサーバーから必要なものだけを選び、不要な場合はすべて省きます。追加のAPI料金がかかる場合があります。",
   "settings.ragDecision": "RAG判定",
   "settings.ragDecisionModel": "判定モデル",
   "settings.ragDecisionModel.desc": "Jev、またはGemini（gemini-decision-1固定）を選びます。GeminiはAPIプロバイダーにキーが登録済みなら利用でき、チャット用モデルの選択状態には依存しません。Chat・RAG Search・Workflow・Discordで共通です。",
@@ -67,7 +69,7 @@ export const ja: Record<string, string> = {
   "settings.webSearch": "Web検索",
   "settings.webSearch.provider": "使用するサービス",
   "settings.webSearch.native": "内蔵検索（デフォルト）",
-  "settings.webSearch.desc": "内蔵検索・Tavily・Brave Searchから選択します。検索のON／OFFはチャットの検索メニューで切り替えます。内蔵検索は選択中のモデルのサービス（OpenAI・Claude・Grok）を使い、対応する公式APIが必要です。外部検索はツール呼び出し回数に含まれ、Tavilyはbasic検索で最大5件を取得します。Geminiは外部検索を選択してAPIキーを設定した場合のみ利用でき、それ以外はWeb検索がOFFになります。",
+  "settings.webSearch.desc": "内蔵検索・Tavily・Brave Searchから選択します。検索のON／OFFはチャットの検索メニューで切り替えます。内蔵検索は選択中のモデルのサービス（Gemini・OpenAI・Claude・Grok）を使い、対応する公式APIが必要です。外部検索はツール呼び出し回数に含まれ、Tavilyはbasic検索で最大5件を取得します。対応するGeminiのテキストチャットではGoogle検索を使用でき、その会話は手動で保存できます。",
   "settings.webSearch.apiKey": "{{name}} APIキー",
   "settings.webSearch.apiKey.desc": "認証情報の保存設定（プラグインファイル／端末のSecretStorage）に従います。",
 

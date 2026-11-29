@@ -26,7 +26,7 @@
 
 | Provider | Chat | Vault Tools | Web Search | Image Gen | RAG |
 |----------|------|-------------|------------|-----------|-----|
-| **Gemini** (API) | ✅ Streaming | ✅ Function calling | ✅ Tavily / Brave Search | ✅ Gemini Image models | ✅ |
+| **Gemini** (API) | ✅ Streaming | ✅ Function calling | ✅ Google Search / Tavily / Brave Search | ✅ Gemini Image models | ✅ |
 | **OpenAI** (API) | ✅ Streaming | ✅ Function calling | ✅ Native / Tavily / Brave Search | ✅ DALL-E | ✅ |
 | **Anthropic** (API) | ✅ Streaming | ✅ Tool use | ✅ Native / Tavily / Brave Search | ❌ | ✅ |
 | **OpenRouter** (API) | ✅ Streaming | ✅ Function calling | ✅ Tavily / Brave Search | ❌ | ✅ |
@@ -36,7 +36,7 @@
 | **Local LLM** (Ollama, OpenCode) | ✅ Streaming | ❌ (marker mode) | ❌ | ❌ | ✅ |
 | **CLI** (Antigravity, Claude, Codex) | ✅ Streaming | ❌ | ❌ | ❌ | ✅ |
 
-Web search defaults to built-in search for supported official OpenAI, Anthropic, and Grok APIs. Select Tavily or Brave Search for external search, including compatible gateways. Gemini requires a configured external provider; otherwise Web search stays off. Enable Web search in the chat search menu to use it alongside RAG.
+Web search defaults to built-in search for supported Gemini text chats and official OpenAI, Anthropic, and Grok APIs. Select Tavily or Brave Search for external search, including compatible gateways. Enable Web search in the chat search menu to use it alongside RAG.
 
 > [!TIP]
 > **Multiple providers can be configured simultaneously.** Switch models freely during chat — each provider has its own API key and settings.
@@ -74,6 +74,12 @@ The AI Chat feature provides an interactive conversation interface with your cho
 - **Expand / shrink button** - Toggle the sidebar between normal and expanded widths
 - **Save as note button** - Export compact Markdown; saving the same chat again overwrites its exported note
 - **↑ / ↓ in the input** - Recall up to 100 sent prompts across chats and Obsidian restarts. Up recalls history only from the first line and Down advances only from the last line, preserving normal multiline cursor movement. Advancing past the newest entry restores the unsent draft.
+
+## Per-message tool selection
+
+In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Select tools and skills per chat message** (off by default). Before each text chat reply, Jev or Gemini can select any combination of enabled tools, skills and MCP servers. For example, a question about the current note can use `read_note`, while a greeting can go straight to the main model with no plugin tools. An explicitly invoked `/skill` stays available for that turn. With Vault writes enabled, asking to create a skill can select the built-in `skill-creator` even in a new chat. It previews the files and asks for confirmation before saving them. Enable the new skill to apply its `SYSTEM.md` preferences on subsequent turns.
+
+Routing sends the message, short excerpts from up to two previous messages, attachment names and types, and candidate descriptions to the decision service. This also applies when chatting with a local model or CLI and may incur API charges. Typing directly in the Claude terminal bypasses the chat composer and its routing. CLI-native tools are managed by the CLI. If the decision service is unavailable, chat uses the enabled selection.
 
 ## Voice Input and Read-Aloud
 
@@ -122,11 +128,11 @@ Live connects to the official Gemini/OpenAI APIs using the saved key for the pro
 
 ## Web Search
 
-In **Settings → Web search**, choose **Built-in search (default)**, **Tavily**, or **Brave Search**. Existing Tavily/Brave selections are preserved; old empty settings default to built-in search. API keys are retained when switching and follow the credential storage preference. Built-in search uses the official OpenAI, Anthropic, or Grok API. For text chat and workflows, Gemini uses external search: without a selected external provider and its API key, the Web search toggle is disabled and shown as off. Chat, Workflow command nodes (`ragSetting: __websearch__`), Dashboard and Connect Hub use the same selection. External search uses the `web_search` function tool and never falls back to built-in search. Gemini image generation with external search first retrieves references using a text model (up to three searches), including its token usage in the total. Tavily uses basic search; both external providers return up to five results.
+In **Settings → Web search**, choose **Built-in search (default)**, **Tavily**, or **Brave Search**. Existing Tavily/Brave selections are preserved; old empty settings default to built-in search. API keys are retained when switching and follow the credential storage preference. Gemini text chat supports built-in Google Search on Hydrogen, Neon, Argon, Carbon and supported earlier models. The first turn selected for Google Search asks permission to switch that conversation to manual saving. Search suggestions appear with the answer. Gemini workflows, Dashboard, Connect Hub and image generation use external search. Chat, Workflow command nodes (`ragSetting: __websearch__`), Dashboard and Connect Hub use the same selection. External search uses the `web_search` function tool and never falls back to built-in search. Gemini image generation with external search first retrieves references using a text model (up to three searches), including its token usage in the total. Tavily uses basic search; both external providers return up to five results.
 
 API references: [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search), [Brave Search](https://api-dashboard.search.brave.com/app/documentation/web-search).
 
-Enable **Web search** in the search menu before sending a prompt. It can be combined with a RAG setting. The model decides when to call the tool. Source links are retained in chat history. External search fees are billed by Tavily or Brave Search and are separate from AI token-cost estimates.
+Enable **Web search** in the search menu before sending a prompt. It can be combined with a RAG setting. With per-message tool selection enabled, the decision model offers search to the answering model only for messages that need it, such as questions about the latest release. Turning Web search off excludes it from routing. Source links are retained in chat history. External search fees are billed by Tavily or Brave Search and are separate from AI token-cost estimates.
 
 ## Slash Commands
 
@@ -1071,7 +1077,7 @@ The **RAG Search** tab provides a dedicated interface for searching, filtering, 
 
 **Data sent to LLM providers:**
 - Chat messages and file attachments are sent to the configured API provider (Gemini, OpenAI, Anthropic, OpenRouter, Grok, or custom endpoint)
-- Web search uses the selected model provider for built-in search. With Tavily or Brave Search selected, queries go to that service and results are sent to the model as tool context. Gemini requires external search.
+- Web search uses the selected model provider for built-in search. With Tavily or Brave Search selected, queries go to that service and results are sent to the model as tool context. In Gemini text chat, built-in search sends queries to Google.
 - Local LLM providers send data only to your local server
 
 **Data sent to third-party services:**

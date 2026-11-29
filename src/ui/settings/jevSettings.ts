@@ -31,6 +31,14 @@ export function displayJevSettings(containerEl: HTMLElement, ctx: SettingsContex
       });
     });
 
+  new Setting(containerEl)
+    .setName(t("settings.chatRouting"))
+    .setDesc(t("settings.chatRouting.desc"))
+    .addToggle(toggle => toggle.setValue(plugin.settings.chatRoutingEnabled).onChange(async value => {
+      plugin.settings.chatRoutingEnabled = value;
+      await plugin.saveSettings();
+    }));
+
   if (openRouterConfigured) {
     const openRouterSetting = new Setting(containerEl)
       .setName(t("settings.jevUseOpenRouter"))

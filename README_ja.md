@@ -26,7 +26,7 @@
 
 | プロバイダー | チャット | Vault ツール | Web 検索 | 画像生成 | RAG |
 |----------|------|-------------|------------|-----------|-----|
-| **Gemini** (API) | ✅ Streaming | ✅ Function calling | ✅ Tavily / Brave Search | ✅ Gemini 画像モデル | ✅ |
+| **Gemini** (API) | ✅ Streaming | ✅ Function calling | ✅ Google Search / Tavily / Brave Search | ✅ Gemini 画像モデル | ✅ |
 | **OpenAI** (API) | ✅ Streaming | ✅ Function calling | ✅ Native / Tavily / Brave Search | ✅ DALL-E | ✅ |
 | **Anthropic** (API) | ✅ Streaming | ✅ Tool use | ✅ Native / Tavily / Brave Search | ❌ | ✅ |
 | **OpenRouter** (API) | ✅ Streaming | ✅ Function calling | ✅ Tavily / Brave Search | ❌ | ✅ |
@@ -36,7 +36,7 @@
 | **ローカル LLM** (Ollama, OpenCode) | ✅ Streaming | ❌（マーカーモード） | ❌ | ❌ | ✅ |
 | **CLI** (Antigravity, Claude, Codex) | ✅ Streaming | ❌ | ❌ | ❌ | ✅ |
 
-Web検索は対応するOpenAI・Anthropic・Grok公式APIの内蔵検索がデフォルトです。外部検索にはTavily／Brave Searchを選択でき、互換ゲートウェイでも使用できます。Geminiは外部検索の設定が必要で、未設定の場合はWeb検索がOFFになります。Chatの検索メニューで有効にするとRAG設定とも併用できます。
+Web検索は対応するGeminiテキストチャットとOpenAI・Anthropic・Grok公式APIの内蔵検索がデフォルトです。外部検索にはTavily／Brave Searchを選択でき、互換ゲートウェイでも使用できます。Chatの検索メニューで有効にするとRAG設定とも併用できます。
 
 > [!TIP]
 > **複数のプロバイダーを同時に設定可能。** チャット中にモデルを自由に切り替えられます — 各プロバイダーは独自の API キーと設定を持ちます。
@@ -74,6 +74,12 @@ AI チャット機能は、Obsidian Vault と統合された、選択した LLM 
 - **拡大・縮小ボタン** - サイドバーを通常幅と拡張幅で切り替え
 - **ノートとして保存ボタン** - コンパクトなMarkdownを出力し、同じチャットの再保存時は上書き
 - **入力欄の ↑ / ↓** - チャットやObsidianの再起動をまたいで、送信済みプロンプトを最大100件遡ります。↑は先頭行、↓は末尾行にカーソルがある場合だけ履歴移動するため、複数行では通常どおりカーソルを移動できます。最新より先へ進むと未送信の下書きに戻ります。
+
+## メッセージごとのツール選択
+
+**設定 → RAG判定** で **判定モデル** を選び、**メッセージごとにツールとスキルを選ぶ** をオンにします（既定はオフ）。テキストチャットの回答前に、Jev または Gemini が、有効なツール・スキル・MCPサーバーから必要な組み合わせを選びます。たとえば「今開いているノートを要約して」なら `read_note` を使い、挨拶ならプラグインのツールを渡さずに回答できます。`/スキル名` で明示したスキルは、そのターンで必ず利用できます。 Vaultへの書き込みが有効なら、新しいチャットでも「日本語で結論から答えるスキルを作って」と頼むと、組み込みの `skill-creator` が判定候補に入ります。作成予定のファイルを確認して承認すると保存されます。作成したスキルを有効にすると、以後の回答に `SYSTEM.md` の設定が反映されます。
+
+判定サービスには、今回のメッセージ、直近最大2件の会話の抜粋、添付ファイルの名前と種類、候補の説明を送信します。ローカルモデルやCLIでのチャットでも判定にはクラウドAPIを使うため、追加料金がかかる場合があります。Claudeのターミナルに直接入力したメッセージは判定の対象外です。CLI固有のツールは各CLIが管理します。判定サービスが利用できない場合は、チャットで有効な候補を使って回答を続けます。
 
 ## 音声入力と読み上げ
 
@@ -122,11 +128,11 @@ RAGの埋め込み認証はライブ用プロバイダーとは独立してい�
 
 ## Web 検索
 
-**設定 → Web検索** で **内蔵検索（デフォルト）／Tavily／Brave Search** を選択します。既存のTavily／Braveの選択は維持し、旧設定が未設定の場合は内蔵検索を使います。切り替えてもAPIキーは保持され、認証情報の保存設定に従います。内蔵検索はOpenAI・Anthropic・Grokの公式APIを使います。テキストチャットやワークフローのGeminiでは、外部検索の選択とAPIキーの設定がない場合、Web検索はOFF表示で切り替えできません。Chat・Workflowのcommandノード（`ragSetting: __websearch__`）・Dashboard・Connect Hubで同じ設定を使用します。外部検索は `web_search` のfunction callingで実行し、内蔵検索への自動切り替えはしません。Geminiの画像生成で外部検索を使う場合はテキストモデルで参考情報を取得してから生成します（検索は最大3回）。追加のテキストモデル利用分もトークン使用量に含めます。Tavilyはbasic検索で、両サービスとも1回につき最大5件を取得します。
+**設定 → Web検索** で **内蔵検索（デフォルト）／Tavily／Brave Search** を選択します。既存のTavily／Braveの選択は維持し、旧設定が未設定の場合は内蔵検索を使います。切り替えてもAPIキーは保持され、認証情報の保存設定に従います。GeminiのテキストチャットではHydrogen・Neon・Argon・Carbonおよび対応する旧モデルでGoogle検索を使えます。初めてGoogle検索を使うターンで、その会話を手動保存に切り替えるか確認します。検索候補は回答と一緒に表示されます。Geminiのワークフロー・Dashboard・Connect Hub・画像生成では外部検索を使います。Chat・Workflowのcommandノード（`ragSetting: __websearch__`）・Dashboard・Connect Hubで同じ設定を使用します。外部検索は `web_search` のfunction callingで実行し、内蔵検索への自動切り替えはしません。Geminiの画像生成で外部検索を使う場合はテキストモデルで参考情報を取得してから生成します（検索は最大3回）。追加のテキストモデル利用分もトークン使用量に含めます。Tavilyはbasic検索で、両サービスとも1回につき最大5件を取得します。
 
 API仕様：[Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[Brave Search](https://api-dashboard.search.brave.com/app/documentation/web-search)。
 
-送信前に検索メニューで **Web search** を有効にしてください。RAG設定とも併用できます。検索の実行はモデルが判断し、出典リンクはチャット履歴に保持します。外部検索料金はTavily／Brave Search側で発生し、AIトークンの料金見積もりとは別です。
+送信前に検索メニューで **Web search** を有効にしてください。RAG設定とも併用できます。メッセージごとのツール選択が有効な場合、判定モデルは「最新のモデルは？」など検索が必要な質問にだけ検索ツールを渡します。Web検索がオフのときは判定候補から外れます。実際に検索したときの出典リンクはチャット履歴に保持します。外部検索料金はTavily／Brave Search側で発生し、AIトークンの料金見積もりとは別です。
 
 ## スラッシュコマンド
 
@@ -1071,7 +1077,7 @@ Geminiは専用の `https://generativelanguage.googleapis.com/v1beta/decisions` 
 **LLM プロバイダーに送信されるデータ：**
 
 - チャットメッセージと添付ファイルは、設定された API プロバイダー（Gemini、OpenAI、Anthropic、OpenRouter、Grok、またはカスタムエンドポイント）に送信されます
-- 内蔵検索は選択中のモデルのサービスを使用します。Tavily／Brave Searchを選択した場合、検索クエリはそのサービスに送信され、取得結果はツールの参照情報としてモデルに送信されます。Geminiは外部検索が必要です。
+- 内蔵検索は選択中のモデルのサービスを使用します。Tavily／Brave Searchを選択した場合、検索クエリはそのサービスに送信され、取得結果はツールの参照情報としてモデルに送信されます。Geminiのテキストチャットで内蔵検索を使うと、検索クエリはGoogleに送信されます。
 - ローカル LLM プロバイダーはローカルサーバーにのみデータを送信します
 
 **サードパーティサービスへの送信：**

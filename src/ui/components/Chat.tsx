@@ -1,3 +1,4 @@
+import { routeChatCapabilities, restrictChatToolCalls } from "src/core/chatRouting";
 import { getRagDecisionConfig } from "src/core/ragDecision";
 import { resolveChatFileMentions, messagesForModel, FILE_MENTION_TOOL_PROMPT, forkChatAt } from "obsidian-llm-hub-common/chat";
 import { Mic, Trash2 } from "lucide-react";
@@ -10,7 +11,9 @@ import {
 	type ChatStorageHost,
 	type CommandVariableSources,
 } from "obsidian-llm-hub-common/chat";
-import { ChatHeader } from "obsidian-llm-hub-common";
+import { ConfirmModal } from "./ConfirmModal";
+import { resolveWebSearchMode } from "src/core/webSearchMode";
+import { ChatHeader, GroundingAutoSaveNotice, canRenderGoogleSearchSuggestions } from "obsidian-llm-hub-common";
 import { ChatLayout, HistoryList, HeaderButton, SidebarWidthButton, SaveNoteButton } from "obsidian-llm-hub-common";
 import {
 	useState,
@@ -62,13 +65,12 @@ import { tracing } from "src/core/tracingHooks";
 import {
 	filterVaultToolsForMode,
 	getEnabledVaultTools,
-	isVaultToolAllowed,
 } from "obsidian-llm-hub-common/core";
 import { HOST_EXECUTES_RAG_SYNC_STATUS } from "src/vault/toolExecutor";
 import { readSkillTool, skillWorkflowTool, skillScriptTool, executeReadSkillTool, READ_SKILL_TOOL_NAME } from "src/core/skillTools";
 import { handleExecuteJavascriptTool, EXECUTE_JAVASCRIPT_TOOL } from "src/core/sandboxExecutor";
 import { GET_WORKFLOW_SPEC_TOOL, GET_WORKFLOW_SPEC_TOOL_NAME, handleGetWorkflowSpec } from "src/workflow/workflowSpec";
-import { fetchMcpTools, createMcpToolExecutor, isMcpTool, type McpToolDefinition, type McpToolExecutor } from "src/core/mcpTools";
+import { fetchMcpTools, createMcpToolExecutor, type McpToolExecutor } from "src/core/mcpTools";
 import { listCodexModels, PersistentCliSession, type CodexModelOption } from "src/core/cliProvider";
 import { CodexVaultMcpBridge } from "src/core/codexVaultMcpBridge";
 import { localLlmChatStream } from "src/core/localLlmProvider";
@@ -113,7 +115,7 @@ import {
 } from "obsidian-llm-hub-common/chat";
 import { runSkillWorkflow } from "obsidian-llm-hub-common/workflow";
 import { MAX_MARKER_AGENT_ITERATIONS, executeSkillScript, runSkillMarkers } from "src/core/skillScripts";
-import { discoverSkills, loadSkill, buildSkillSystemPrompt, buildChatSystemPromptSuffix, watchSkillFiles, collectSkillWorkflows, collectSkillScripts, type SkillMetadata, type LoadedSkill } from "src/core/skillsLoader";
+import { discoverSkills, buildSkillSystemPrompt, watchSkillFiles, collectSkillWorkflows, collectSkillScripts, type SkillMetadata } from "src/core/skillsLoader";
 import { DEFAULT_BUILTIN_SKILL_IDS, builtinFolderPath, restoredSkillPaths, prunedSkillPaths, getBuiltinSkillMetadata, fileSkillFor, type FileSkill } from "src/core/builtinSkills";
 import { buildBuiltinOkfSystemPrompt, buildOkfSystemPrompt, discoverOkfBundles, getBuiltinOkfBundle, isBuiltinOkfBundleId, type OkfBundle } from "src/core/okfLoader";
 import { executeReadOkfDocumentTool, READ_OKF_DOCUMENT_TOOL, READ_OKF_DOCUMENT_TOOL_NAME } from "src/core/okfDocumentTool";
@@ -134,7 +136,7 @@ import {
 	parseMarkdownToMessages,
 	formatHistoryDate,
 } from "./chat/chatHistory";
-import { withRequestedSkillPath, useSkillPathPersistence } from "./chat/contextSkills";
+import { loadChatSkillContext, withRequestedSkillPath, useSkillPathPersistence } from "./chat/contextSkills";
 import { resolveAgentPluginMcpServers } from "src/core/agentPlugins";
 
 export interface ChatRef {
@@ -233,6 +235,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		getChatHistoryFolder: () => plugin.settings.workspaceFolder || DEFAULT_WORKSPACE_FOLDER,
 		getManualChatSaveFolder: () => plugin.settings.manualChatSaveFolder,
 		isHistoryEnabled: () => plugin.settings.saveChatHistory,
+		isChatAutoSaveDisabled: id => plugin.workspaceState.groundingRestrictedChatIds?.includes(id) === true,
 		getMaxSavedChatHistories: () => plugin.settings.maxSavedChatHistories,
 		getEncryption: () => plugin.settings.encryption,
 	};
@@ -241,7 +244,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		chatHistories,
 		currentChatId,
 		setCurrentChatId,
-		saveNoteState,
+		saveNoteState, autoSaveDisabledByGrounding, getChatSession, restoreChatSession, getCurrentChatId,
 		loadChatHistories,
 		saveChatToDisk: saveHistoryToDisk,
 		saveCurrentChat,
@@ -249,6 +252,15 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		saveAsNote,
 		decryptChat,
 	} = useChatHistories(chatStorageHost);
+	// Restrict the stream's own chat ID, including its very first turn.
+	const restrictGroundingHistory = (chatId: string) => {
+		restoreChatSession(chatId, { autoSaveDisabledByGrounding: true });
+		const ids = plugin.workspaceState.groundingRestrictedChatIds ?? [];
+		if (!ids.includes(chatId)) {
+			plugin.workspaceState.groundingRestrictedChatIds = [...ids, chatId];
+			void plugin.saveWorkspaceState().catch(error => new Notice(formatError(error)));
+		}
+	};
 	// A fast text response must not be overwritten by the call's final, slower history write.
 	const saveChatToDisk = useCallback<typeof saveHistoryToDisk>((value, chatId, options = {}) => {
 		const revision = activeSessionIdRef.current;
@@ -322,7 +334,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	} = useChatStreamSessions({
 		setMessages,
 		saveChatToDisk,
-		currentChatId,
+		currentChatId, getCurrentChatId,
 		// A backgrounded stream owns the executor it is still using; just let go of it.
 		onDetachStream: () => { mcpExecutorRef.current = null; },
 		onLeaveIdle: () => {
@@ -487,10 +499,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	// Check if configuration is ready (any CLI verified OR API provider configured)
 	const isConfigReady = anyCliVerified || hasEnabledApiProvider;
 
-	// Gemini requires external search; other API providers may use native search.
 	const activeSearchProvider = getActiveApiProvider();
+	const supportsSearchSuggestions = useMemo(canRenderGoogleSearchSuggestions, []);
+	const nativeGoogleSearch = activeSearchProvider?.type === "gemini" && resolveWebSearchMode(plugin.settings.webSearch) === "native";
 	const allowWebSearch = !isCliMode && !!activeSearchProvider
-		&& providerSupportsWebSearch(activeSearchProvider, getApiProviderModelName(currentModel) || "", plugin.settings.webSearch);
+		&& providerSupportsWebSearch(activeSearchProvider, getApiProviderModelName(currentModel) || activeSearchProvider.enabledModels[0] || "",
+			plugin.settings.webSearch, nativeGoogleSearch && supportsSearchSuggestions);
 	// Server RAG needs API mode; local RAG works everywhere
 	const allowRag = ragEnabledState;
 	const resolvedApiModelName = getApiProviderModelName(currentModel) || "";
@@ -616,6 +630,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (activeSessionIdRef.current !== mountSessionId) return;
 					setMessages(parsed.messages);
 					setCurrentChatId(lastId);
+					restoreChatSession(lastId, parsed);
 					setCliSession(parsed.cliSession || null);
 				}
 			} catch (e) {
@@ -1268,6 +1283,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		if (!fork) return;
 		leaveCurrentChat();
 		const newChatId = generateChatId();
+		if (getChatSession().autoSaveDisabledByGrounding) restrictGroundingHistory(newChatId);
 		setCurrentChatId(newChatId);
 		// A CLI session remembers the whole original chat; the fork resends its
 		// own history instead of resuming that session.
@@ -1312,6 +1328,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			if (liveCallRef.current) return;
 			setMessages(parsed.messages);
 			setCurrentChatId(chatId);
+			restoreChatSession(chatId, parsed);
 			setCliSession(parsed.cliSession || null);
 			// Terminate persistent CLI session when loading a different chat
 			if (persistentCliRef.current) {
@@ -1348,6 +1365,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		}
 		setMessages(history.messages);
 		setCurrentChatId(history.id);
+		restoreChatSession(history.id, history);
 		setCliSession(history.cliSession || null);  // Restore CLI session
 		// Terminate persistent CLI session when switching chats (will be recreated on next message)
 		if (persistentCliRef.current) {
@@ -1383,11 +1401,60 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		describeError: buildErrorMessage,
 	});
 
+	// Resolve the chat's permissions before routing. Only selected MCP servers
+	// are contacted, and skill instructions are loaded after the decision.
+	const prepareCapabilities = async (
+		message: Message, signal: AbortSignal, skillPath: string | undefined,
+		options: { toolSupport: "full" | "codex" | "none"; webSearch?: boolean; imageGeneration?: boolean },
+	) => {
+		const { toolSupport, webSearch = false, imageGeneration = false } = options;
+		const requestedSkill = skillPath ?? currentSlashCommandRef.current?.skillPath ?? undefined;
+		const paths = getEffectiveSkillPathsForSend(requestedSkill);
+		const vaultTools = toolSupport === "none" ? [] : filterVaultToolsForMode(
+			getEnabledVaultTools({ allowWrite: true, allowDelete: true, ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS }),
+			vaultToolMode,
+		);
+		const tools = toolSupport === "codex" ? vaultTools.filter(tool => CODEX_VAULT_TOOLS.has(tool.name)) : [...vaultTools];
+		if (toolSupport === "full") tools.push(EXECUTE_JAVASCRIPT_TOOL, GET_WORKFLOW_SPEC_TOOL);
+		const canUseRag = AUTOMATIC_RAG_RETRIEVAL || (!isClaudeCliMode && !isAntigravityCliMode);
+		if (selectedRagSetting && !imageGeneration && canUseRag) {
+			tools.push({ ...RAG_SEARCH_TOOL, description: `${RAG_SEARCH_TOOL.description} Selected index: ${selectedRagSetting}.` });
+		}
+		if (activeOkfBundleIds.length) {
+			const names = okfBundles.filter(bundle => activeOkfBundleIds.includes(bundle.id)).map(bundle => bundle.name);
+			tools.push({ ...READ_OKF_DOCUMENT_TOOL, description: `${READ_OKF_DOCUMENT_TOOL.description} Selected bundles: ${names.join(", ")}.` });
+		}
+		const candidates = {
+			tools, skills: availableSkills.filter(skill => paths.includes(skill.folderPath)),
+			servers: toolSupport === "full" ? mcpServers.filter(server => server.enabled) : [],
+			webSearch,
+		};
+		const selected = imageGeneration ? { ...candidates, routed: false } : await routeChatCapabilities(candidates, {
+			message, signal, requestedSkill, history: limitConversationHistory([...messages, message], maxPreviousMessages).slice(0, -1),
+		}, plugin.settings).catch((error: unknown) => {
+			if (signal.aborted) return null;
+			throw error;
+		});
+		if (!selected || signal.aborted) return null;
+		// An enabled Agent Plugin contributes its tested MCP dependencies when
+		// one of its skills is actually loaded for this turn.
+		const dependencies = toolSupport === "full" ? resolveAgentPluginMcpServers(
+			mcpServers.filter(server => !server.enabled), selected.skills.map(skill => skill.folderPath), plugin.settings.agentPlugins,
+		).filter(server => server.enabled) : [];
+		const hasTool = (name: string) => selected.tools.some(tool => tool.name === name);
+		return {
+			tools: selected.tools.filter(tool => tool.name !== RAG_SEARCH_TOOL_NAME && tool.name !== READ_OKF_DOCUMENT_TOOL_NAME),
+			...await loadChatSkillContext(plugin.app, candidates.skills, selected.skills),
+			servers: [...selected.servers, ...dependencies],
+			useRag: hasTool(RAG_SEARCH_TOOL_NAME), useOkf: hasTool(READ_OKF_DOCUMENT_TOOL_NAME),
+			routed: selected.routed, webSearch: selected.webSearch, canReadNotes: hasTool("read_note"),
+		};
+	};
+
 	/** What the CLI turn works out before it starts. */
 	interface CliTurnContext {
 		isClaudeCli: boolean;
 		isCodexCli: boolean;
-		effectiveSkillPaths: string[];
 		resolvedContent: string;
 	}
 
@@ -1395,13 +1462,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	interface GeminiTurnContext {
 		client: InstanceType<Awaited<typeof import("src/core/gemini")>["GeminiClient"]>;
 		allowedModel: ModelType;
+		requestWebSearch: boolean;
 		resolvedContent: string;
 	}
 
 	/** What the local LLM turn works out before it starts. */
 	interface LocalLlmTurnContext {
 		llmConfig: NonNullable<ReturnType<typeof getLocalLlmConfig>>;
-		effectiveSkillPaths: string[];
 		resolvedContent: string;
 		imageAttachments: Attachment[];
 	}
@@ -1421,7 +1488,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const isCodexCli = currentModel === "codex-cli";
 
 				// Activate skill if invoked via slash command
-				const effectiveSkillPaths = getEffectiveSkillPathsForSend(skillPath);
 				if (skillPath && !activeSkillPaths.includes(skillPath)) {
 					setActiveSkillPaths(prev => prev.includes(skillPath) ? prev : [...prev, skillPath]);
 				}
@@ -1448,6 +1514,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				return {
 					userMessage,
 					trace: {
+						enabled: !getChatSession(currentChatId).autoSaveDisabledByGrounding,
 						name: "chat-message",
 						sessionId: currentChatId ?? undefined,
 						input: resolvedContent,
@@ -1457,17 +1524,21 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							pluginVersion: plugin.manifest.version,
 						},
 					},
-					context: { isClaudeCli, isCodexCli, effectiveSkillPaths, resolvedContent },
+					context: { isClaudeCli, isCodexCli, resolvedContent },
 				};
 			},
 
-			run: async (turn, { isClaudeCli, isCodexCli, effectiveSkillPaths, resolvedContent }) => {
+			run: async (turn, { isClaudeCli, isCodexCli, resolvedContent }) => {
 				const { isActive, abortController, userMessage } = turn;
+				let routedSession: PersistentCliSession | undefined;
+				let routedBridge: CodexVaultMcpBridge | undefined;
 				let codexMutationTracking: ReturnType<typeof createConfirmingToolExecutor> | null = null;
 				let fullContent = "";
 				let localRagSources: string[] = [];
 
 				try {
+					const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: isCodexCli ? "codex" : "none" });
+					if (!capabilities) return { message: null };
 					const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
 					let codexMcpUrl: string | undefined;
 
@@ -1477,20 +1548,22 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					let systemPrompt = "You are a helpful AI assistant integrated with Obsidian.";
 					if (isCodexCli) {
 						systemPrompt += "\n\nYou can read Vault files directly, but the filesystem is read-only. Never attempt to modify, delete, rename, or create Vault files directly.";
-						if (vaultToolMode !== "none") {
-							systemPrompt += " The llm_hub_vault MCP also provides Obsidian-aware read tools. When the user refers to the open, active, or current file without naming it, call read_note with activeNote=true (or get_active_note_info when only its metadata is needed).";
-							if (vaultToolMode === "noSearch") {
-								systemPrompt += " Vault search and note-listing tools are disabled for this chat.";
-							}
-							systemPrompt += vaultToolMode === "readOnly"
-								? "\n\nVault tools are read-only. Answer in chat; do not create or change Vault files."
-								: "\n\nFor a new Vault file, use the llm_hub_vault MCP create_note tool; it creates the file immediately, including text-based formats such as .canvas and .base. For changes to existing files, use propose_edit, bulk_propose_edit, propose_delete, bulk_propose_delete, rename_note, or bulk_propose_rename. Existing-file mutations show a diff or confirmation and apply only after approval. Do not claim a change was applied unless the tool result says it was applied.";
+						if (capabilities.canReadNotes) {
+							systemPrompt += " When the user refers to the current note, use read_note with activeNote=true.";
+						}
+						if (vaultToolMode === "noSearch") systemPrompt += " Vault search and note-listing tools are disabled for this chat.";
+						if (vaultToolMode === "readOnly") systemPrompt += " Vault tools are read-only. Answer in chat.";
+						if (capabilities.tools.some(tool => tool.name === "create_note")) {
+							systemPrompt += "\n\nUse create_note for new Vault files, including .canvas and .base files.";
+						}
+						if (capabilities.tools.length) {
+							systemPrompt += " Use the listed llm_hub_vault tools for Vault actions. Existing-file changes require approval. Report success only after the tool confirms the change was applied.";
 						}
 					} else {
 						systemPrompt += `\n\nNote: You are running in ${cliName} mode with limited capabilities. You can read and search vault files, but cannot modify them.`;
 						systemPrompt += "\n\nIMPORTANT: File writing operations may fail in this environment. Always output results directly to standard output instead of attempting to write to files.";
 					}
-					if (vaultToolMode !== "none" && !isVaultToolRestrictedCliMode) {
+					if (capabilities.canReadNotes && !isVaultToolRestrictedCliMode) {
 						systemPrompt += FILE_MENTION_TOOL_PROMPT;
 					}
 					systemPrompt += `\n\nVault location: ${(plugin.app.vault.adapter as unknown as { basePath?: string }).basePath || "."}`;
@@ -1500,23 +1573,14 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 
 					// Inject active agent skills into system prompt
-					let cliLoadedSkills: LoadedSkill[] = [];
-					if (effectiveSkillPaths.length > 0) {
-						const activeMetadata = availableSkills.filter(s => effectiveSkillPaths.includes(s.folderPath));
-						if (activeMetadata.length > 0) {
-							cliLoadedSkills = activeMetadata.map(m => loadSkill(plugin.app, m));
-							const skillPrompt = buildSkillSystemPrompt(cliLoadedSkills, { cliMode: !isCodexCli });
-							if (skillPrompt) {
-								systemPrompt += skillPrompt;
-							}
-						}
-					}
+					const cliLoadedSkills = capabilities.skills;
+					systemPrompt += buildSkillSystemPrompt(cliLoadedSkills, { cliMode: !isCodexCli });
 
 					// The bridge is wired before the automatic RAG search runs, so the runner
 					// has to exist by now; its budget is charged when that search completes.
 					let ragSearchRunner: RagSearchRunner | null = null;
 					let ragSearchToolOffered = false;
-					const cliRagSetting = selectedRagSetting ? plugin.getRagSearchSetting(selectedRagSetting) : null;
+					const cliRagSetting = capabilities.useRag && selectedRagSetting ? plugin.getRagSearchSetting(selectedRagSetting) : null;
 					if (selectedRagSetting && cliRagSetting) {
 						ragSearchRunner = createRagSearchRunner(
 							(query, topK) => searchLocalRagResults(
@@ -1529,13 +1593,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 
 					if (isCodexCli) {
-						const codexTools = getEnabledVaultTools({ allowWrite: true, allowDelete: true, ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS })
-							.filter((tool) => CODEX_VAULT_TOOLS.has(tool.name))
-							.filter((tool) => isVaultToolAllowed(tool.name, vaultToolMode));
+						const codexTools = [...capabilities.tools];
 						const skillWorkflowMap = collectSkillWorkflows(cliLoadedSkills);
 						const skillScriptMap = collectSkillScripts(cliLoadedSkills);
 						if (cliLoadedSkills.some(s => !s.instructions)) codexTools.push(readSkillTool);
-						if (activeOkfBundleIds.length > 0) codexTools.push(READ_OKF_DOCUMENT_TOOL);
+						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL);
 						if (skillWorkflowMap.size > 0) codexTools.push(skillWorkflowTool);
 						if (skillScriptMap.size > 0) codexTools.push(skillScriptTool);
 						// RAG has its own toggle, so it is offered regardless of vaultToolMode.
@@ -1575,22 +1637,21 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							autoApplyEdits,
 							() => abortController.abort(),
 						);
-						if (!codexVaultMcpBridgeRef.current) {
-							codexVaultMcpBridgeRef.current = new CodexVaultMcpBridge(
-								codexTools,
-								codexMutationTracking.executeToolCall,
-							);
-						} else {
-							codexVaultMcpBridgeRef.current.setTools(codexTools);
-							codexVaultMcpBridgeRef.current.setExecutor(codexMutationTracking.executeToolCall);
+						const existingBridge = capabilities.routed ? null : codexVaultMcpBridgeRef.current;
+						const bridge = existingBridge ?? new CodexVaultMcpBridge(codexTools, codexMutationTracking.executeToolCall);
+						if (existingBridge) {
+							bridge.setTools(codexTools);
+							bridge.setExecutor(codexMutationTracking.executeToolCall);
 						}
-						codexMcpUrl = await codexVaultMcpBridgeRef.current.start();
+						if (capabilities.routed) routedBridge = bridge;
+						else codexVaultMcpBridgeRef.current = bridge;
+						codexMcpUrl = await bridge.start();
 					}
 
-					systemPrompt = await appendOkfSystemPrompt(systemPrompt);
+					if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt);
 
 					// Local RAG: search and inject context into system prompt
-					if (AUTOMATIC_RAG_RETRIEVAL && selectedRagSetting) {
+					if (AUTOMATIC_RAG_RETRIEVAL && capabilities.useRag && selectedRagSetting) {
 						const ragSettingObj = plugin.getRagSearchSetting(selectedRagSetting);
 						if (ragSettingObj) {
 							try {
@@ -1637,7 +1698,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 					// Last: the active skills' systemPrompt files, then the current
 					// date and time (computed per request so it survives midnight).
-					systemPrompt += await buildChatSystemPromptSuffix(plugin.app, cliLoadedSkills);
+					systemPrompt += capabilities.promptSuffix;
 
 					let stopped = false;
 					let receivedSessionId: string | null = null;
@@ -1651,14 +1712,15 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Get or create persistent CLI session
 					const existingSession = persistentCliRef.current;
 					let session: PersistentCliSession;
-					if (existingSession && existingSession.isAlive && existingSession.provider === currentProvider) {
+					if (!capabilities.routed && existingSession?.isAlive && existingSession.provider === currentProvider) {
 						// Reuse existing persistent session
 						session = existingSession;
 					} else {
-						// Terminate old session if provider changed or session died
+						// A resumed CLI keeps the old system prompt. Routed turns replay
+						// the chat history with the capabilities selected for this message.
 						existingSession?.terminate();
 						// Create new persistent session, passing stored session ID for CLI resume.
-						const storedSessionId = cliSession?.provider === currentProvider
+						const storedSessionId = !capabilities.routed && cliSession?.provider === currentProvider
 							? cliSession.sessionId
 							: undefined;
 						const customCliPath = currentProvider === "antigravity-cli"
@@ -1674,6 +1736,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							cliConfig.codexCliReasoningEffort
 						);
 						session.start();
+						if (capabilities.routed) routedSession = session;
 						persistentCliRef.current = session;
 					}
 
@@ -1761,8 +1824,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						? { provider: currentProvider, sessionId: effectiveSessionId }
 						: (cliSession?.provider === currentProvider ? cliSession : null);
 
-					if (isActive() && (effectiveSessionId || cliSession?.provider !== currentProvider)) {
-						setCliSession(newSession);
+					if (isActive() && (capabilities.routed || effectiveSessionId || cliSession?.provider !== currentProvider)) {
+						setCliSession(capabilities.routed ? null : newSession);
 					}
 
 					// Add assistant message with CLI model info
@@ -1771,6 +1834,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						content: processedContent,
 						timestamp: Date.now(),
 						model: currentProvider,
+						skillsUsed: cliLoadedSkills.length ? cliLoadedSkills.map(skill => skill.name) : undefined,
 						modelDisplayName: isCodexCli
 							? ["Codex CLI", cliConfig.codexCliModel, cliConfig.codexCliReasoningEffort || "low"].filter(Boolean).join(" · ")
 							: undefined,
@@ -1785,7 +1849,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					return {
 						message: assistantMessage,
 						output: processedContent,
-						cliSession: newSession || undefined,
+						cliSession: capabilities.routed ? null : newSession || undefined,
 						status: {
 							value: stopped ? 0.5 : 1,
 							comment: stopped ? "stopped by user" : "completed",
@@ -1817,6 +1881,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 					// Anything else is a failure: the envelope words it and saves it.
 					throw error;
+				} finally {
+					routedSession?.terminate();
+					await routedBridge?.stop();
+					if (routedSession && persistentCliRef.current === routedSession) persistentCliRef.current = null;
 				}
 			},
 		});
@@ -1839,7 +1907,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				}
 
 				// Activate skill if invoked via slash command
-				const effectiveSkillPaths = getEffectiveSkillPathsForSend(skillPath);
 				if (skillPath && !activeSkillPaths.includes(skillPath)) {
 					setActiveSkillPaths(prev => prev.includes(skillPath) ? prev : [...prev, skillPath]);
 				}
@@ -1870,6 +1937,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				return {
 					userMessage,
 					trace: {
+						enabled: !getChatSession(currentChatId).autoSaveDisabledByGrounding,
 						name: "chat-message",
 						sessionId: currentChatId ?? undefined,
 						input: localLlmContent,
@@ -1879,19 +1947,23 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							pluginVersion: plugin.manifest.version,
 						},
 					},
-					context: { llmConfig, effectiveSkillPaths, resolvedContent, imageAttachments },
+					context: { llmConfig, resolvedContent, imageAttachments },
 				};
 			},
 
-			run: async (turn, { llmConfig, effectiveSkillPaths, resolvedContent, imageAttachments }) => {
+			run: async (turn, { llmConfig, resolvedContent, imageAttachments }) => {
 				const { isActive, abortController, traceId: llmTraceId, userMessage } = turn;
 				// Whether to try OpenAI-style function calling for this model. Default
 				// ON for OpenAI-compatible frameworks; auto-disabled once the model has
 				// rejected tools (tracked in toolsUnsupportedModels). Vault tool mode
 				// "none" honors the user's per-chat opt-out.
-				const hasSelectedSkillOrOkf = effectiveSkillPaths.length > 0 || activeOkfBundleIds.length > 0;
-				const wantsTools = (vaultToolMode !== "none" || hasSelectedSkillOrOkf)
-					&& isLocalLlmToolsEnabled(llmConfig, llmConfig.model);
+				const supportsTools = isLocalLlmToolsEnabled(llmConfig, llmConfig.model)
+					&& (vaultToolMode !== "none" || getEffectiveSkillPathsForSend(skillPath).length > 0
+						|| activeOkfBundleIds.length > 0 || mcpServers.some(server => server.enabled));
+				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: supportsTools ? "full" : "none" });
+				if (!capabilities) return { message: null };
+				const wantsTools = supportsTools && (capabilities.tools.length > 0 || capabilities.servers.length > 0
+					|| capabilities.skills.length > 0 || capabilities.useRag || capabilities.useOkf);
 				const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
 
 				// Build system prompt for local LLM. Tools-mode and marker-mode
@@ -1901,7 +1973,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				let systemPrompt = "You are a helpful AI assistant integrated with Obsidian.";
 				if (wantsTools) {
 					systemPrompt += `\n\nYou have access to the function-calling tools listed for this chat. Prefer calling an available tool over describing what you would do.`;
-					if (vaultToolMode !== "none") systemPrompt += FILE_MENTION_TOOL_PROMPT;
+					if (capabilities.canReadNotes) systemPrompt += FILE_MENTION_TOOL_PROMPT;
 				} else {
 					systemPrompt += `\n\nNote: You are running in Local LLM mode with limited capabilities. You do not have direct vault tool access in this mode.`;
 					systemPrompt += `\n\nUse only information already present in the conversation, text attachments inlined into the prompt, and any local RAG context that may be added below.`;
@@ -1914,25 +1986,15 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				}
 
 				// Inject active agent skills into system prompt
-				let llmLoadedSkills: LoadedSkill[] = [];
-				if (effectiveSkillPaths.length > 0) {
-					const activeMetadata = availableSkills.filter(s => effectiveSkillPaths.includes(s.folderPath));
-					if (activeMetadata.length > 0) {
-						llmLoadedSkills = activeMetadata.map(m => loadSkill(plugin.app, m));
-						const skillPrompt = buildSkillSystemPrompt(llmLoadedSkills, { cliMode: true });
-						if (skillPrompt) {
-							systemPrompt += skillPrompt;
-						}
-					}
-				}
+				const llmLoadedSkills = capabilities.skills;
 
-				systemPrompt = await appendOkfSystemPrompt(systemPrompt);
+				if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt);
 
 				// Local RAG: search and inject context into system prompt
 				let localRagSources: string[] = [];
 				let ragSearchRunner: RagSearchRunner | null = null;
 				let injectRagContext: (() => Promise<void>) | null = null;
-				const ragSettingObj = selectedRagSetting ? plugin.getRagSearchSetting(selectedRagSetting) : null;
+				const ragSettingObj = capabilities.useRag && selectedRagSetting ? plugin.getRagSearchSetting(selectedRagSetting) : null;
 				if (selectedRagSetting && ragSettingObj) {
 					ragSearchRunner = createRagSearchRunner(
 						(query, topK) => searchLocalRagResults(
@@ -1999,14 +2061,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// OpenCode uses its own session API, but can consume the same tool
 				// bundle as the other agent paths through a dynamically registered MCP
 				// server hosted by the plugin.
+				if (!wantsTools && llmConfig.framework === "opencode") {
+					openCodeVaultMcpBridgeRef.current?.setTools([]);
+				}
 				if (wantsTools && llmConfig.framework === "opencode") {
-					const openCodeTools = filterVaultToolsForMode(
-						getEnabledVaultTools({ allowWrite: true, allowDelete: true, ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS }),
-						vaultToolMode,
-					);
+					const openCodeTools = [...capabilities.tools];
 					if (ragSearchRunner) openCodeTools.push(RAG_SEARCH_TOOL);
-					openCodeTools.push(EXECUTE_JAVASCRIPT_TOOL, GET_WORKFLOW_SPEC_TOOL);
-					if (activeOkfBundleIds.length > 0) openCodeTools.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOkf) openCodeTools.push(READ_OKF_DOCUMENT_TOOL);
 
 					const openCodeSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
 					const openCodeSkillScriptMap = collectSkillScripts(llmLoadedSkills);
@@ -2014,14 +2075,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (openCodeSkillWorkflowMap.size > 0) openCodeTools.push(skillWorkflowTool);
 					if (openCodeSkillScriptMap.size > 0) openCodeTools.push(skillScriptTool);
 
-					const enabledMcpServers = resolveAgentPluginMcpServers(
-						plugin.settings.mcpServers,
-						effectiveSkillPaths,
-						plugin.settings.agentPlugins,
-					).filter(server => server.enabled);
-					if (enabledMcpServers.length > 0) {
+					if (capabilities.servers.length > 0) {
 						try {
-							const mcpTools = await fetchMcpTools(enabledMcpServers);
+							const mcpTools = await fetchMcpTools(capabilities.servers);
 							openCodeTools.push(...mcpTools);
 							openCodeMcpToolExecutor = createMcpToolExecutor(mcpTools, llmTraceId);
 						} catch (error) {
@@ -2103,7 +2159,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// Last: the active skills' systemPrompt files, then the current
 				// date and time (computed per request so it survives midnight).
 				// Kept separate so the RAG tool prompt below can still go before it.
-				const chatPromptSuffix = await buildChatSystemPromptSuffix(plugin.app, llmLoadedSkills);
+				const chatPromptSuffix = capabilities.promptSuffix;
 
 				// === Tools-enabled flow (OpenAI-compat function calling) ===
 				// Modern Local LLMs (LM Studio / vLLM / AnythingLLM with recent
@@ -2113,15 +2169,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				if (wantsTools && llmConfig.framework !== "opencode") {
 					const settings = plugin.settings;
 
-					// Build vault tools (same shape as API provider path: always
-					// include write/delete; vaultToolMode-based name filtering happens
-					// after MCP merge so the modal toggle stays a UI-only affordance
-					// and doesn't accidentally drop propose_edit etc. in noSearch mode).
-					const vaultTools = getEnabledVaultTools({
-						allowWrite: true,
-						allowDelete: true,
-						ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS,
-					});
 					const obsidianToolExecutor = createToolExecutor(plugin.app, {
 						listNotesLimit: settings.listNotesLimit,
 						maxNoteChars: settings.maxNoteChars,
@@ -2131,21 +2178,18 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					});
 
 					// Fetch MCP tools if any servers are enabled
-					let toolsBundle = [...vaultTools];
+					let toolsBundle = [...capabilities.tools];
 					let mcpToolExecutor: McpToolExecutor | null = null;
-					const enabledMcpServers = resolveAgentPluginMcpServers(settings.mcpServers, effectiveSkillPaths, settings.agentPlugins).filter(s => s.enabled);
-					if (enabledMcpServers.length > 0) {
+					if (capabilities.servers.length > 0) {
 						try {
-							const mcpTools = await fetchMcpTools(enabledMcpServers);
+							const mcpTools = await fetchMcpTools(capabilities.servers);
 							toolsBundle = [...toolsBundle, ...mcpTools];
 							mcpToolExecutor = createMcpToolExecutor(mcpTools, llmTraceId);
 						} catch (e) {
 							console.error("Failed to fetch MCP tools:", e);
 						}
 					}
-					toolsBundle.push(EXECUTE_JAVASCRIPT_TOOL);
-					toolsBundle.push(GET_WORKFLOW_SPEC_TOOL);
-					if (activeOkfBundleIds.length > 0) toolsBundle.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOkf) toolsBundle.push(READ_OKF_DOCUMENT_TOOL);
 
 					// Skill workflow / script tools
 					const llmSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
@@ -2154,14 +2198,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (llmLoadedSkills.some(s => s.workflows.length > 0)) toolsBundle.push(skillWorkflowTool);
 					if (llmLoadedSkills.some(s => s.scripts.length > 0)) toolsBundle.push(skillScriptTool);
 
-					// Apply the Vault tool policy; external MCP and skill tools are preserved.
-					toolsBundle = toolsBundle.filter(tool => isVaultToolAllowed(tool.name, vaultToolMode));
-
 					// Let the model search the selected index on demand.
 					// Kept out of `systemPrompt` itself: a tools rejection falls through to
 					// the marker flow below, which has no tool to offer.
 					if (ragSearchRunner) toolsBundle.push(RAG_SEARCH_TOOL);
-					const toolsSystemPrompt = (ragSearchRunner ? systemPrompt + ragSearchRunner.systemPrompt : systemPrompt) + chatPromptSuffix;
+					const toolsSystemPrompt = systemPrompt + buildSkillSystemPrompt(llmLoadedSkills)
+						+ (ragSearchRunner?.systemPrompt ?? "") + chatPromptSuffix;
 
 					const baseExecuteToolCall = async (name: string, args: Record<string, unknown>) => {
 						if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return await ragSearchRunner.run(args);
@@ -2212,7 +2254,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							llmConfig.apiKey || "no-key",
 							llmConfig.model,
 							allMessages, toolsBundle,
-							toolsSystemPrompt, executeToolCall, abortController.signal,
+							toolsSystemPrompt, restrictChatToolCalls(toolsBundle, executeToolCall), abortController.signal,
 							false, // local LLMs: don't request reasoning_effort
 							undefined, undefined, // proxy already handled by createNodeFetch
 							undefined, undefined, // no native web search, no reasoning effort
@@ -2250,7 +2292,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						|| processedDeletes.length > 0
 						|| processedRenames.length > 0;
 
-					const shouldAutoDisable = !wasAborted
+					const shouldAutoDisable = toolsBundle.length > 0 && !wasAborted
 						&& !!toolsFlowError
 						&& !toolsFullContent
 						&& !hasMutations
@@ -2298,6 +2340,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							content: toolsFullContent,
 							timestamp: Date.now(),
 							model: `local-llm:${llmConfig.id}:${llmConfig.model}` as ModelType,
+							skillsUsed: llmLoadedSkills.length ? llmLoadedSkills.map(skill => skill.name) : undefined,
 							toolsUsed: stream.toolsUsed.length > 0 ? stream.toolsUsed : undefined,
 							toolCalls: stream.toolCalls.length > 0 ? stream.toolCalls : undefined,
 							toolResults: stream.toolResults.length > 0 ? stream.toolResults : undefined,
@@ -2326,6 +2369,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// reasoning on tool outputs. Bounded by MAX_MARKER_AGENT_ITERATIONS.
 				let processedContent = "";
 				let conversationHistory: Message[] = allMessages;
+				const markerPrompt = systemPrompt + buildSkillSystemPrompt(llmLoadedSkills, { cliMode: true }) + chatPromptSuffix;
 
 				for (let iteration = 0; iteration < MAX_MARKER_AGENT_ITERATIONS; iteration++) {
 					let iterationContent = "";
@@ -2334,7 +2378,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					for await (const chunk of localLlmChatStream(
 						llmConfig,
 						conversationHistory,
-						systemPrompt + chatPromptSuffix,
+						markerPrompt,
 						abortController.signal,
 						imageAttachments.length > 0 ? imageAttachments : undefined,
 						openCodeMcpUrl,
@@ -2396,6 +2440,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					content: processedContent,
 					timestamp: Date.now(),
 					model: `local-llm:${llmConfig.id}:${llmConfig.model}` as ModelType,
+					skillsUsed: llmLoadedSkills.length ? llmLoadedSkills.map(skill => skill.name) : undefined,
 					...(fullThinking ? { thinking: fullThinking } : {}),
 					...(localRagSources.length > 0 ? { ragUsed: true, ragSources: localRagSources } : {}),
 					...(llmMcpApps.length > 0 ? { mcpApps: llmMcpApps } : {}),
@@ -2474,6 +2519,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				return {
 					userMessage,
 					trace: {
+						enabled: !getChatSession(currentChatId).autoSaveDisabledByGrounding,
 						name: "api-provider-chat",
 						input: resolvedContent,
 						metadata: {
@@ -2489,10 +2535,17 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			run: async (turn, { providerConfig, resolvedModelName, resolvedContent }) => {
 				const { isActive, abortController, traceId: apiTraceId, userMessage } = turn;
 				const settings = plugin.settings;
+				const isImageGen = providerConfig.type === "openai" && isOpenAiImageModel(resolvedModelName);
+				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, {
+					toolSupport: isImageGen ? "none" : "full", imageGeneration: isImageGen,
+					webSearch: webSearchEnabled && providerSupportsWebSearch(providerConfig, resolvedModelName, settings.webSearch),
+				});
+				if (!capabilities) return { message: null };
+
 				let systemPrompt = `You are a helpful AI assistant in an Obsidian vault.
 	Always be helpful and provide clear, concise responses. When working with notes, confirm actions and provide relevant feedback.`;
 
-				if (vaultToolMode !== "none") {
+				if (capabilities.canReadNotes) {
 					systemPrompt += FILE_MENTION_TOOL_PROMPT;
 				}
 
@@ -2500,12 +2553,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					systemPrompt += `\n\nAdditional instructions: ${settings.systemPrompt}`;
 				}
 
-				systemPrompt = await appendOkfSystemPrompt(systemPrompt);
+				if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt);
 
 				// Local RAG: search and inject context into system prompt
 				let localRagSources: string[] = [];
 				let ragSearchRunner: RagSearchRunner | null = null;
-				const ragSettingObj = selectedRagSetting && !isImageGenerationModel(currentModel) ? plugin.getRagSearchSetting(selectedRagSetting) : null;
+				const ragSettingObj = capabilities.useRag && selectedRagSetting && !isImageGenerationModel(currentModel) ? plugin.getRagSearchSetting(selectedRagSetting) : null;
 				if (selectedRagSetting && ragSettingObj) {
 					ragSearchRunner = createRagSearchRunner(
 						(query, topK) => searchLocalRagResults(
@@ -2556,10 +2609,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 				// Build vault tools (same as Gemini path)
 				const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
-				let tools = filterVaultToolsForMode(
-					getEnabledVaultTools({ allowWrite: true, allowDelete: true, ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS }),
-					vaultToolMode,
-				);
+				let tools = [...capabilities.tools];
 				const obsidianToolExecutor = createToolExecutor(plugin.app, {
 					listNotesLimit: settings.listNotesLimit,
 					maxNoteChars: settings.maxNoteChars,
@@ -2570,10 +2620,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 				// Fetch MCP tools
 				let mcpToolExecutor: McpToolExecutor | null = null;
-				const enabledMcpServers = resolveAgentPluginMcpServers(settings.mcpServers, getEffectiveSkillPathsForSend(skillPath), settings.agentPlugins).filter(s => s.enabled);
-				if (enabledMcpServers.length > 0) {
+				if (capabilities.servers.length > 0) {
 					try {
-						const mcpTools = await fetchMcpTools(enabledMcpServers);
+						const mcpTools = await fetchMcpTools(capabilities.servers);
 						tools = [...tools, ...mcpTools];
 						mcpToolExecutor = createMcpToolExecutor(mcpTools, apiTraceId);
 					} catch (e) {
@@ -2581,22 +2630,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 				}
 
-				// Add JavaScript sandbox tool
-				tools.push(EXECUTE_JAVASCRIPT_TOOL);
-				tools.push(GET_WORKFLOW_SPEC_TOOL);
-				if (activeOkfBundleIds.length > 0) tools.push(READ_OKF_DOCUMENT_TOOL);
+				if (capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
 
-				// Load skills for API provider mode
-				let apiLoadedSkills: LoadedSkill[] = [];
-				{
-					const effectiveSkillPaths = getEffectiveSkillPathsForSend(skillPath);
-					if (effectiveSkillPaths.length > 0) {
-						const activeMetadata = availableSkills.filter(s => effectiveSkillPaths.includes(s.folderPath));
-						if (activeMetadata.length > 0) {
-							apiLoadedSkills = activeMetadata.map(m => loadSkill(plugin.app, m));
-						}
-					}
-				}
+				const apiLoadedSkills = capabilities.skills;
 				if (apiLoadedSkills.length > 0) {
 					systemPrompt += buildSkillSystemPrompt(apiLoadedSkills);
 				}
@@ -2616,7 +2652,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 				// Last: the active skills' systemPrompt files, then the current
 				// date and time (computed per request so it survives midnight).
-				systemPrompt += await buildChatSystemPromptSuffix(plugin.app, apiLoadedSkills);
+				systemPrompt += capabilities.promptSuffix;
 
 				const apiSkillWorkflowMap = collectSkillWorkflows(apiLoadedSkills);
 				const apiSkillScriptMap = collectSkillScripts(apiLoadedSkills);
@@ -2669,9 +2705,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 				// Route to correct provider implementation
 				const apiEnableThinking = getThinkingToggle();
-				const isWebSearch = providerSupportsWebSearch(providerConfig, resolvedModelName, plugin.settings.webSearch)
-					&& webSearchEnabled;
-				const isImageGen = providerConfig.type === "openai" && isOpenAiImageModel(resolvedModelName);
+				const isWebSearch = capabilities.webSearch;
+				const runTool = restrictChatToolCalls(tools, executeToolCall);
 				const streamFn = isImageGen
 					? openaiGenerateImageStream(
 						providerConfig.baseUrl, providerConfig.apiKey,
@@ -2683,7 +2718,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						? anthropicChatWithToolsStream(
 							providerConfig.baseUrl, providerConfig.apiKey,
 							resolvedModelName, allMessages, tools,
-							systemPrompt, executeToolCall, abortController.signal,
+							systemPrompt, runTool, abortController.signal,
 							apiEnableThinking,
 							plugin.settings.proxyUrl, plugin.settings.proxyBypass,
 							isWebSearch, { settings: plugin.settings.webSearch, maxCalls: plugin.settings.maxFunctionCalls },
@@ -2691,7 +2726,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						: openaiChatWithToolsStream(
 							providerConfig.baseUrl, providerConfig.apiKey,
 							resolvedModelName, allMessages, tools,
-							systemPrompt, executeToolCall, abortController.signal,
+							systemPrompt, runTool, abortController.signal,
 							apiEnableThinking,
 							plugin.settings.proxyUrl, plugin.settings.proxyBypass,
 							isWebSearch, selectedReasoningEffort, undefined, { settings: plugin.settings.webSearch, maxCalls: plugin.settings.maxFunctionCalls },
@@ -2734,6 +2769,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					content: fullContent,
 					timestamp: Date.now(),
 					model: currentModel,
+					skillsUsed: apiLoadedSkills.length ? apiLoadedSkills.map(skill => skill.name) : undefined,
 					toolsUsed: stream.toolsUsed.length > 0 ? stream.toolsUsed : undefined,
 					toolCalls: stream.toolCalls.length > 0 ? stream.toolCalls : undefined,
 					toolResults: stream.toolResults.length > 0 ? stream.toolResults : undefined,
@@ -2837,7 +2873,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// Initialize a GeminiClient with this provider's API key
 				const { GeminiClient } = await import("src/core/gemini");
 				const modelName = getApiProviderModelName(currentModel) || providerConfig?.enabledModels[0] || "gemini-3.8-flash";
-				const client = new GeminiClient(apiKey, modelName as ModelType, plugin.settings.proxyUrl, plugin.settings.proxyBypass, plugin.settings.webSearch);
+				const client = new GeminiClient(apiKey, modelName as ModelType, plugin.settings.proxyUrl, plugin.settings.proxyBypass, { ...plugin.settings.webSearch });
 
 				let allowedModel = modelName as ModelType;
 
@@ -2851,6 +2887,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				}
 
 				client.setModel(allowedModel);
+				const requestWebSearch = allowWebSearch && webSearchEnabled && (!nativeGoogleSearch || !isImageGenerationModel(allowedModel));
 
 				// Resolve variables in the content ({selection}, {content}, file paths)
 				const { displayContent: resolvedDisplayContent, llmContent: resolvedContent } = await resolveMessageVariables(content);
@@ -2874,54 +2911,56 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				return {
 					userMessage,
 					trace: {
+						enabled: !getChatSession(currentChatId).autoSaveDisabledByGrounding && !(nativeGoogleSearch && requestWebSearch),
 						name: "chat-message",
 						sessionId: currentChatId ?? undefined,
 						input: resolvedContent,
 						metadata: {
 							model: allowedModel,
 							ragEnabled: allowRag,
-							webSearchEnabled: allowWebSearch && webSearchEnabled,
+							webSearchEnabled: requestWebSearch,
 							toolsEnabled: !isImageGenerationModel(allowedModel),
 							isImageGeneration: isImageGenerationModel(allowedModel),
 							pluginVersion: plugin.manifest.version,
 						},
 					},
-					context: { client, allowedModel, resolvedContent },
+					context: { client, allowedModel, resolvedContent, requestWebSearch },
 				};
 			},
 
-			run: async (turn, { client, allowedModel, resolvedContent }) => {
+			run: async (turn, { client, allowedModel, resolvedContent, requestWebSearch }) => {
 				const { isActive, abortController, traceId, userMessage } = turn;
 				let result: ChatTurnOutcome | undefined;
+				const toolsEnabled = !isImageGenerationModel(allowedModel);
+				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, {
+					toolSupport: toolsEnabled ? "full" : "none", imageGeneration: !toolsEnabled, webSearch: requestWebSearch,
+				});
+				if (!capabilities) return { message: null };
+
+				let isWebSearch = capabilities.webSearch;
+				if (nativeGoogleSearch && isWebSearch && !getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding) {
+					if (!isActive() || abortController.signal.aborted) return { message: null };
+					const approved = await new ConfirmModal(plugin.app, t("grounding.confirmMessage"), t("grounding.enable")).openAndWait();
+					if (!isActive() || abortController.signal.aborted) return { message: null };
+					if (approved) {
+						restrictGroundingHistory(turn.session.myChatId);
+						setCurrentChatId(turn.session.myChatId);
+					} else {
+						isWebSearch = false;
+						handleSearchSelectionChange({ ragSetting: selectedRagSetting, webSearch: false }, !currentSlashCommandRef.current);
+					}
+				}
+
 				const runStreamOnce = async () => {
 					const { settings } = plugin;
-					const toolsEnabled = !isImageGenerationModel(allowedModel);
-					const obsidianTools = toolsEnabled ? getEnabledVaultTools({
-						allowWrite: true,
-						allowDelete: true,
-						ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS,
-					}) : [];
-
 					// Activate skill if invoked via slash command
-					const effectiveSkillPaths = getEffectiveSkillPathsForSend(skillPath);
 					if (skillPath && !activeSkillPaths.includes(skillPath)) {
 						setActiveSkillPaths(prev => prev.includes(skillPath) ? prev : [...prev, skillPath]);
 					}
 
 					// Load active skills (needed for both workflow tools and system prompt)
-					let loadedSkillsList: LoadedSkill[] = [];
-					if (effectiveSkillPaths.length > 0) {
-						const activeMetadata = availableSkills.filter(s => effectiveSkillPaths.includes(s.folderPath));
-						if (activeMetadata.length > 0) {
-							loadedSkillsList = activeMetadata.map(m => loadSkill(plugin.app, m));
-						}
-					}
-
-					// Fetch MCP tools from enabled servers only
-					const enabledMcpServers = resolveAgentPluginMcpServers(mcpServers, effectiveSkillPaths, settings.agentPlugins).filter(s => s.enabled);
-					const mcpTools: McpToolDefinition[] = toolsEnabled && enabledMcpServers.length > 0
-						? await fetchMcpTools(enabledMcpServers)
-						: [];
+					const loadedSkillsList = capabilities.skills;
+					const mcpTools = capabilities.servers.length ? await fetchMcpTools(capabilities.servers) : [];
 
 					// Cleanup previous MCP executor if exists
 					if (mcpExecutorRef.current) {
@@ -2938,21 +2977,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					mcpExecutorRef.current = mcpToolExecutor ?? null;
 					mcpCleanupRef.executor = mcpToolExecutor ?? null;
 
-					// Merge Obsidian tools and MCP tools
-					const allTools = [...obsidianTools, ...mcpTools];
-
-					// Filter Obsidian tools based on vaultToolMode (MCP tools are not affected).
-					// The names come from the shared definitions: the list kept here had
-					// drifted and let read_timeline, get_active_note_info and the bulk_*
-					// tools through with Vault access switched off.
-					// Vault skills use a dedicated active-skill reader, so Vault: none can
-					// remove every general Vault tool without making the skill unreachable.
+					const tools = [...capabilities.tools, ...mcpTools];
 					const hasActiveVaultSkill = loadedSkillsList.some(s => !s.instructions);
-					const tools = allTools.filter(tool => {
-						// MCP tools are always included
-						if (isMcpTool(tool)) return true;
-						return isVaultToolAllowed(tool.name, vaultToolMode);
-					});
 					if (toolsEnabled && hasActiveVaultSkill) tools.push(readSkillTool);
 
 					// Add run_skill_workflow tool if any active skill has workflows
@@ -2965,12 +2991,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						tools.push(skillScriptTool);
 					}
 
-					// Add execute_javascript tool
-					if (toolsEnabled) {
-						tools.push(EXECUTE_JAVASCRIPT_TOOL);
-						tools.push(GET_WORKFLOW_SPEC_TOOL);
-						if (activeOkfBundleIds.length > 0) tools.push(READ_OKF_DOCUMENT_TOOL);
-					}
+					if (toolsEnabled && capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
 
 					// Create context for tools (Obsidian tools only)
 					const obsidianToolExecutor = toolsEnabled
@@ -3069,25 +3090,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						return requestInfo;
 					};
 
-						// Check if Web Search or Image Generation model is selected
-					const isWebSearch = allowWebSearch && webSearchEnabled
-						&& (toolsEnabled || isImageGenerationModel(allowedModel));
 					const isImageGeneration = isImageGenerationModel(allowedModel);
 
 					let systemPrompt = "You are a helpful AI assistant integrated with Obsidian.";
 
-					if (toolsEnabled) {
-						systemPrompt += FILE_MENTION_TOOL_PROMPT;
-						systemPrompt += `
-
-	Available tools allow you to:
-	- Read notes from the vault
-	- Create new notes
-	- Update existing notes
-	- Search for notes by name or content
-	- List notes and folders
-	- Get information about the active note`;
-					}
+					if (capabilities.canReadNotes) systemPrompt += FILE_MENTION_TOOL_PROMPT;
 
 					systemPrompt += `
 
@@ -3107,12 +3114,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						}
 					}
 
-					systemPrompt = await appendOkfSystemPrompt(systemPrompt);
+					if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt);
 
 					// Local RAG: search and inject context into system prompt
 					let localRagSources: string[] = [];
 					let ragSearchRunner: RagSearchRunner | null = null;
-					const ragSettingObj = selectedRagSetting && !isImageGenerationModel(allowedModel) ? plugin.getRagSearchSetting(selectedRagSetting) : null;
+					const ragSettingObj = capabilities.useRag && selectedRagSetting ? plugin.getRagSearchSetting(selectedRagSetting) : null;
 					if (selectedRagSetting && ragSettingObj) {
 						ragSearchRunner = createRagSearchRunner(
 							(query, topK) => searchLocalRagResults(
@@ -3181,7 +3188,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// CLI response, etc.) we fall back to local history replay in gemini.ts.
 					const previousInteractionId = (() => {
 						// Server-side chaining would bypass the configured local history limit.
-						if (messages.length > maxPreviousMessages) return undefined;
+						if (getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding || capabilities.routed || messages.length > maxPreviousMessages) return undefined;
 						for (let i = messages.length - 1; i >= 0; i--) {
 							if (messages[i].role === "assistant") {
 								return messages[i].interactionId;  // undefined if absent → fallback
@@ -3200,6 +3207,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						systemPrompt += ragSearchRunner?.systemPrompt ?? "";
 					}
 
+					systemPrompt += capabilities.promptSuffix;
+
 					// Use image generation stream or regular chat stream
 					const chunkStream = isImageGeneration
 						? client.generateImageStream(allMessages, allowedModel, systemPrompt, isWebSearch, undefined, traceId)
@@ -3207,7 +3216,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							allMessages,
 							effectiveTools,
 							systemPrompt,
-							toolsEnabled ? toolExecutor : undefined,
+							toolExecutor ? restrictChatToolCalls(effectiveTools, toolExecutor) : undefined,
 							undefined,
 							isWebSearch,
 							{
@@ -3215,6 +3224,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 									maxFunctionCalls: settings.maxFunctionCalls,
 									functionCallWarningThreshold: settings.functionCallWarningThreshold,
 								},
+								googleSearchAllowed: nativeGoogleSearch && isWebSearch,
 								disableTools: !toolsEnabled,
 								enableThinking: getThinkingToggle(),
 								reasoningEffort: selectedReasoningEffort,
@@ -3231,7 +3241,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						}
 
 						accumulateStreamChunk(stream, chunk);
-						if (isActive()) {
+						if (isActive() && !(nativeGoogleSearch && isWebSearch)) {
 							if (chunk.type === "text") setStreamingContent(stream.text);
 							else if (chunk.type === "thinking") setStreamingThinking(stream.thinking);
 						}
@@ -3263,6 +3273,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						toolResults: stream.toolResults.length > 0 ? stream.toolResults : undefined,
 						ragUsed: stream.ragUsed || undefined,
 						ragSources: stream.ragSources.length > 0 ? stream.ragSources : undefined,
+						searchSuggestions: stream.searchSuggestions.length ? stream.searchSuggestions : undefined,
+						googleSearchGrounding: stream.googleSearchGrounding,
 						webSearchUsed: stream.webSearchUsed || undefined,
 						webSearchSources: stream.webSearchSources.length > 0 ? stream.webSearchSources : undefined,
 						imageGenerationUsed: stream.imageGenerationUsed || undefined,
@@ -3392,7 +3404,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				timestamp: Date.now(),
 			};
 
-			const compactTraceId = tracing.traceStart("chat-compact", {
+			const restricted = getChatSession().autoSaveDisabledByGrounding;
+			const compactTraceId = restricted ? null : tracing.traceStart("chat-compact", {
 				sessionId: currentChatId ?? undefined,
 				input: `Compacting ${messages.length} messages`,
 				metadata: { messageCount: messages.length, pluginVersion: plugin.manifest.version },
@@ -3424,6 +3437,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 			const newMessages = [userMessage, compactedMessage];
 			const newChatId = generateChatId();
+			if (restricted) restrictGroundingHistory(newChatId);
 			setCurrentChatId(newChatId);
 			setCliSession(null);
 			// Terminate persistent CLI session on compact (new chat context)
@@ -3598,6 +3612,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						<Mic size={16} />
 					</HeaderButton>}
 				</ChatHeader>
+			{autoSaveDisabledByGrounding && <GroundingAutoSaveNotice classPrefix="llm-hub" />}
 			{showHistory && <HistoryList classPrefix="llm-hub"
         entries={chatHistories.map(history => ({ ...history, dateLabel: formatHistoryDate(history.updatedAt), encrypted: history.isEncrypted }))}
         currentId={currentChatId} emptyLabel={t("chat.noChatHistory")} deleteLabel={t("common.delete")}
@@ -3736,6 +3751,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 								}}
 								inputHistory={sentPromptHistory}
 								onInputHistoryAdd={(prompt) => {
+									if (getChatSession().autoSaveDisabledByGrounding) return;
 									setSentPromptHistory(previous => {
 										const next = [...previous, prompt].slice(-100);
 										plugin.workspaceState.sentPromptHistory = next;
@@ -3797,6 +3813,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				</div>
 			)}
 			{liveCall && <LiveConversation plugin={plugin} providers={liveCall.providers} messages={liveCall.messages}
+				historyEnabled={plugin.settings.saveChatHistory && !getChatSession(liveCall.chatId).autoSaveDisabledByGrounding}
 				selectedRagSetting={liveCall.ragSetting} initialFileAccess={vaultToolMode === "all" || vaultToolMode === "readOnly"}
 				onStart={() => setLiveCall(previous => previous ? { ...previous, started: true } : null)}
 				onTranscript={updateLiveTranscript} onReveal={onRevealChat} onClose={closeLive} />}

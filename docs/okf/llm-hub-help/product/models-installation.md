@@ -10,7 +10,7 @@ timestamp: 2026-07-05T00:00:00Z
 
 LLM Hub requires Obsidian v1.10.0 or later and runs as a desktop-only plugin. Configure at least one provider, such as Gemini, OpenAI, Anthropic, OpenRouter, Grok, OpenCode Zen/Go, a local OpenAI-compatible endpoint, or a supported CLI provider (Antigravity, Claude, or Codex CLI).
 
-Gemini API keys support basic chat, vault operations, and workflows. Web search is configured separately with a Tavily or Brave Search API key. API models, including compatible gateways, use the active external search provider through function calling. Paid provider keys and local/CLI backends unlock the models and capabilities offered by those providers.
+Gemini API keys support basic chat, vault operations, and workflows. Supported Gemini text chats offer built-in Google Search with the Gemini key. External Web search is configured separately with a Tavily or Brave Search API key. API models, including compatible gateways, use the active external search provider through function calling. Paid provider keys and local/CLI backends unlock the models and capabilities offered by those providers.
 
 # Model Availability
 

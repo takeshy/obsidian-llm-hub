@@ -56,6 +56,23 @@ describe("web search capability", () => {
     expect(providerSupportsWebSearch(provider({ type, baseUrl }), model)).toBe(true);
   });
 
+  it.each([
+    "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon",
+    "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview",
+    "gemini-3-flash-preview", "gemini-2.5-flash-001",
+  ])("enables native %s search only for chat with a suggestions renderer", model => {
+    const gemini = provider({ type: "gemini" });
+    expect(providerSupportsWebSearch(gemini, model, undefined, true)).toBe(true);
+    expect(providerSupportsWebSearch(gemini, model)).toBe(false);
+    expect(providerSupportsWebSearch(gemini, model, { mode: "external", provider: "brave", braveApiKey: "", tavilyApiKey: "" }, true)).toBe(false);
+  });
+
+  it.each(["gemma-4-31b-it", "gemini-3.8-live", "gemini-3.1-flash-image", "gemini-2.5-flash-preview-tts", "unknown"])(
+    "keeps native text search disabled for %s", model => {
+      expect(providerSupportsWebSearch(provider({ type: "gemini" }), model, undefined, true)).toBe(false);
+    },
+  );
+
   it("resolves model identifiers against enabled providers", () => {
     const config = provider({ id: "official" });
     expect(modelSupportsWebSearch("api:official:gpt-5.4" as ModelType, [config])).toBe(true);

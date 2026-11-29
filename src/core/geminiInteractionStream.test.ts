@@ -5,6 +5,12 @@ import { requestUrl } from "obsidian";
 vi.mock("obsidian", async importOriginal => ({ ...await importOriginal<typeof import("obsidian")>(), requestUrl: vi.fn() }));
 const searchSettings = { ...DEFAULT_WEB_SEARCH_SETTINGS, provider: "tavily" as const, tavilyApiKey: "search-key" };
 import type { StreamChunk, ModelType, ReasoningEffort } from "src/types";
+import type { App } from "obsidian";
+import { getEnabledVaultTools } from "obsidian-llm-hub-common/core";
+import { executeToolCall } from "../vault/toolExecutor";
+import { buildSkillSystemPrompt, type SkillMetadata } from "./skillsLoader";
+import { getBuiltinSkillMetadata } from "./builtinSkills";
+import { loadChatSkillContext } from "../ui/components/chat/contextSkills";
 
 const { create, generateContent, generateContentStream, sendMessageStream, createChat } = vi.hoisted(() => ({
   create: vi.fn(), generateContent: vi.fn(), generateContentStream: vi.fn(), sendMessageStream: vi.fn(), createChat: vi.fn(),
@@ -71,6 +77,43 @@ describe("Gemini shared runner wiring", () => {
     for await (const chunk of stream) chunks.push(chunk);
     return chunks;
   }
+  it("writes the confirmed skill files and sends enabled profile instructions on a later tool-free turn", async () => {
+    const files = new Map<string, string>();
+    const app = { vault: {
+      getAbstractFileByPath: () => null, getAllLoadedFiles: () => [], createFolder: vi.fn(),
+      create: async (path: string, content: string) => { files.set(path, content); },
+      adapter: { exists: async (path: string) => files.has(path), read: async (path: string) => files.get(path) },
+    } } as unknown as App;
+    const folder = "skills/answer-style";
+    const preferences = "日本語で結論から答える。";
+    const manifest = "---\nname: answer-style\nsystemPrompt: SYSTEM.md\n---\nFollow the user's answer preferences.";
+    const writes = [{ name: `${folder}/SKILL.md`, content: manifest }, { name: `${folder}/SYSTEM.md`, content: preferences }];
+    const completed = { event_type: "interaction.completed", interaction: { status: "completed" } };
+    create.mockResolvedValueOnce(events([
+      ...writes.flatMap((args, index) => [
+        { event_type: "step.start", index, step: { type: "function_call", id: String(index), name: "create_note", arguments: args } },
+        { event_type: "step.stop", index },
+      ]), completed,
+    ])).mockResolvedValueOnce(events([completed]));
+    const creator = getBuiltinSkillMetadata().find(skill => skill.name === "skill-creator")!;
+    const authoring = await loadChatSkillContext(app, [], [creator]);
+    const client = new GeminiClient("key", "gemini-4-hydrogen" as ModelType);
+    const tools = getEnabledVaultTools({ allowWrite: true, allowDelete: false, ragSyncStatus: false })
+      .filter(tool => ["read_note", "create_note"].includes(tool.name));
+    await all(client.chatWithToolsStream([{ role: "user", content: "この2つのファイルを作成してください", timestamp: 0 }], tools,
+      buildSkillSystemPrompt(authoring.skills) + authoring.promptSuffix, (name, args) => executeToolCall(app, name, args)));
+    expect(create.mock.calls[0][0]).toMatchObject({ model: "gemini-4-hydrogen", system_instruction: expect.stringContaining("Create these files?") });
+    expect([...files.entries()]).toEqual(writes.map(({ name, content }) => [name, content]));
+
+    const profile: SkillMetadata = { name: "answer-style", folderPath: folder, description: "Answer preferences",
+      skillFilePath: writes[0].name, systemPromptPath: writes[1].name, workflows: [], scripts: [] };
+    const later = await loadChatSkillContext(app, [profile], []);
+    create.mockResolvedValueOnce(events([completed]));
+    await all(client.chatWithToolsStream(messages, [], buildSkillSystemPrompt(later.skills) + later.promptSuffix));
+    expect(create.mock.calls.at(-1)?.[0]).toMatchObject({ system_instruction: expect.stringContaining(preferences) });
+    expect(create.mock.calls.at(-1)?.[0].tools).toBeUndefined();
+    expect((await loadChatSkillContext(app, [], [])).promptSuffix).not.toContain(preferences);
+  });
   it("passes model, contents and system prompt to nonstreaming chat", async () => {
     generateContent.mockResolvedValue({ text: "answer" });
     expect(await new GeminiClient("key").chat(messages, "instructions")).toBe("answer");
@@ -207,6 +250,51 @@ describe("external Web search integration", () => {
 
 
 describe("native Gemini search selection", () => {
+  it.each(["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon"])(
+    "passes Google Search alongside selected functions and returns required suggestions for %s", async model => {
+      const html = "<div>Google search suggestions</div>";
+      create.mockResolvedValue(events([
+        { event_type: "step.delta", delta: { type: "text", text: "Grounded answer" } },
+        { event_type: "step.delta", delta: { type: "google_search_result", result: [{ search_suggestions: html }] } },
+        { event_type: "interaction.completed", interaction: { status: "completed" } },
+      ]));
+      const chunks: StreamChunk[] = [];
+      const client = new GeminiClient("key", model as ModelType);
+      for await (const chunk of client.chatWithToolsStream([{ role: "user", content: "news", timestamp: 0 }],
+        [{ name: "read_note", description: "Read a note", parameters: { type: "object", properties: {} } }],
+        undefined, undefined, undefined, true, { googleSearchAllowed: true })) chunks.push(chunk);
+      expect(create.mock.calls[0][0].tools).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: "function", name: "read_note" }), { type: "google_search" },
+      ]));
+      expect(chunks.at(-1)).toMatchObject({ type: "done", googleSearchGrounding: true, searchSuggestions: [html] });
+      expect(requestUrl).not.toHaveBeenCalled();
+    },
+  );
+
+  it("omits Google Search when the turn did not select it, even in an approved chat", async () => {
+    create.mockResolvedValue(events([{ event_type: "interaction.completed", interaction: { status: "completed" } }]));
+    const client = new GeminiClient("key", "gemini-4-neon" as ModelType);
+    for await (const chunk of client.chatWithToolsStream([{ role: "user", content: "hello", timestamp: 0 }],
+      [], undefined, undefined, undefined, false, { googleSearchAllowed: true })) void chunk;
+    expect(create.mock.calls[0][0].tools).toBeUndefined();
+  });
+
+  it.each([
+    { event_type: "step.delta", delta: { type: "google_search_result", result: [] } },
+    { event_type: "step.start", step: { type: "google_search_call" } },
+    { event_type: "interaction.completed", interaction: { status: "completed", steps: [{ type: "google_search_result", result: [] }] } },
+  ])("withholds a grounded answer when display data is missing", async searchEvent => {
+    create.mockResolvedValue(events([
+      { event_type: "step.delta", delta: { type: "text", text: "Grounded answer" } },
+      searchEvent,
+      { event_type: "interaction.completed", interaction: { status: "completed" } },
+    ]));
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of new GeminiClient("key").chatWithToolsStream([{ role: "user", content: "news", timestamp: 0 }],
+      [], undefined, undefined, undefined, true, { googleSearchAllowed: true })) chunks.push(chunk);
+    expect(chunks.at(-1)).toMatchObject({ type: "error" });
+    expect(chunks.some(chunk => chunk.type === "text")).toBe(false);
+  });
   it("keeps search off when native is selected despite a retained Tavily key", async () => {
     create.mockResolvedValue(events([{ event_type: "interaction.completed", interaction: { status: "completed" } }]));
     const client = new GeminiClient("key", "gemini-3.8-flash" as ModelType, undefined, undefined, { ...searchSettings, mode: "native" });

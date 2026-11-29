@@ -190,6 +190,7 @@ export interface LlmHubSettings {
   jevUseOpenRouter: boolean;
   /** Jev or Gemini's fixed decision model (api:{providerId}:gemini-decision-1). */
   ragDecisionModel: string;
+  chatRoutingEnabled: boolean;
 
   // MCP servers
   mcpServers: McpServerConfig[];  // External MCP server configurations
@@ -350,6 +351,7 @@ export interface WorkspaceState {
   ragSettings: Record<string, RagSetting>;  // 設定��� -> RAG設定
   reasoningEffortByModel?: Record<string, ReasoningEffort>; // Per-model Chat reasoning override
   maxPreviousMessages?: number;  // Number of older chat messages sent with the current message (0-99)
+  groundingRestrictedChatIds?: string[];  // Chats with manual saving after Google Search consent
   sentPromptHistory?: string[];  // Recent prompts recalled with Up/Down in chat input (max 100)
   discussionSettings?: unknown;  // Legacy settings migrated to Discussion Hub
 }
@@ -845,6 +847,7 @@ export const DEFAULT_SETTINGS: LlmHubSettings = {
   jevApiKey: "",
   jevUseOpenRouter: false,
   ragDecisionModel: "jev",
+  chatRoutingEnabled: false,
   mcpServers: [],
   agentPlugins: [],
   // Function call limits

@@ -1,5 +1,6 @@
 import { resolveWebSearchMode, type WebSearchSettings } from "./webSearchMode";
 import { DEFAULT_WEB_SEARCH_SETTINGS, isWebSearchConfigured, generateWithWebReferences } from "obsidian-llm-hub-common/core";
+import { supportsGeminiGoogleSearch } from "./webSearch";
 import { createExternalSearchSession, searchError } from "./externalWebSearch";
 import {
   GoogleGenAI,
@@ -20,6 +21,7 @@ import {
 } from "src/types";
 import { tracing } from "src/core/tracingHooks";
 import {
+  withGoogleSearchSuggestions,
   buildGeminiGenerateContentTools,
   buildGeminiHistoryReplayInput,
   buildGeminiInteractionTools,
@@ -56,6 +58,7 @@ export interface FunctionCallLimitOptions {
 }
 
 export interface ChatWithToolsOptions {
+  googleSearchAllowed?: boolean; // Interactive chat with a suggestions renderer and manual saving.
   ragTopK?: number;
   functionCallLimits?: FunctionCallLimitOptions;
   disableTools?: boolean;
@@ -83,6 +86,22 @@ export function patchGeminiProxy(ai: GoogleGenAI, proxyUrl: string, proxyBypass?
     }
   } catch (e) {
     console.warn("[LLM Hub] Failed to patch Gemini SDK for proxy:", e);
+  }
+}
+
+// The shared reducer consumes search results as deltas. Some SDK responses only
+// report the search step at its start or in the completed interaction snapshot.
+async function* googleSearchEvents(events: AsyncIterable<Interactions.InteractionSSEEvent>) {
+  for await (const event of events) {
+    const steps = event.event_type === "step.start" ? [event.step]
+      : event.event_type === "interaction.completed" ? event.interaction.steps ?? []
+      : event.event_type === "step.delta" && event.delta.type === "google_search_call" ? [event.delta] : [];
+    for (const step of steps) {
+      if (step.type === "google_search_call" || step.type === "google_search_result") {
+        yield { event_type: "step.delta", delta: { type: "google_search_result", result: step.type === "google_search_result" ? step.result : [] } };
+      }
+    }
+    yield event;
   }
 }
 
@@ -205,6 +224,7 @@ export class GeminiClient extends GeminiGenerationClient<ModelType> {
     webSearchEnabled?: boolean,
   ): boolean {
     const modelLower = this.model.toLowerCase();
+    if (webSearchEnabled && modelLower.startsWith("gemini-2.") && !ragStoreIds?.length) return true;
     if (ragStoreIds && ragStoreIds.length > 0) return false;
     // Gemini 3.8 currently requires GenerateContent's
     // includeServerSideToolInvocations opt-in when combining Google Search
@@ -269,6 +289,13 @@ export class GeminiClient extends GeminiGenerationClient<ModelType> {
     executeToolCall?: (name: string, args: Record<string, unknown>) => Promise<unknown>,
     ragStoreIds?: string[], webSearchEnabled?: boolean, options?: ChatWithToolsOptions): AsyncGenerator<StreamChunk> {
     const mode = resolveWebSearchMode(this.webSearchSettings);
+    if (webSearchEnabled && mode === "native" && options?.googleSearchAllowed && supportsGeminiGoogleSearch(this.model)) {
+      // Gemini 2.x supports Google Search without custom function declarations.
+      const compatibleTools = this.model.startsWith("gemini-2.") || options.disableTools ? [] : tools;
+      yield* withGoogleSearchSuggestions(this.chatWithToolsStreamInternal(messages, compatibleTools, systemPrompt,
+        executeToolCall, ragStoreIds, true, { ...options, disableTools: false, traceId: null }));
+      return;
+    }
     if (!webSearchEnabled || mode !== "external" || !isWebSearchConfigured(this.webSearchSettings)) {
       yield* this.chatWithToolsStreamInternal(messages, tools, systemPrompt, executeToolCall, ragStoreIds, false, options);
       return;
@@ -455,14 +482,17 @@ export class GeminiClient extends GeminiGenerationClient<ModelType> {
       searchPolicy: "pre-retrieved", ragAlreadyEmitted: ragEmitted,
       maxFunctionCalls, warningThreshold, limitPolicy: { kind: "fixed" },
       executeToolCall,
-      create: request => this.ai.interactions.create({
-        model: interactionModel,
-        input: request.input,
-        stream: true, store: true,
-        previous_interaction_id: request.previousInteractionId,
-        tools: selectGeminiInteractionTools(interactionTools, request.toolMode),
-        system_instruction: ragSystemPrompt, generation_config: generationConfig(request.toolMode),
-      }),
+      create: async request => {
+        const stream = await this.ai.interactions.create({
+          model: interactionModel,
+          input: request.input,
+          stream: true, store: true,
+          previous_interaction_id: request.previousInteractionId,
+          tools: selectGeminiInteractionTools(interactionTools, request.toolMode),
+          system_instruction: ragSystemPrompt, generation_config: generationConfig(request.toolMode),
+        });
+        return effectiveWebSearch ? googleSearchEvents(stream) : stream;
+      },
     });
   }
 

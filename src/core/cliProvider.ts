@@ -1434,7 +1434,11 @@ export class PersistentCliSession {
     }
 
     if (this.isPersistentClaude) {
-      yield* this.sendViaPersistentClaude(userMessage, systemPrompt, signal);
+      // A fresh process has no native conversation to resume (for example,
+      // when chat routing supplies a different system prompt for each turn).
+      const prompt = !this.proc && !this.sessionId && allMessages.length > 1
+        ? formatHistoryAsPrompt(allMessages, "") : userMessage;
+      yield* this.sendViaPersistentClaude(prompt, systemPrompt, signal);
     } else {
       yield* this.sendViaNewProcess(allMessages, systemPrompt, signal);
     }

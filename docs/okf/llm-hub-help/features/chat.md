@@ -47,7 +47,7 @@ The Database icon tool menu also contains **Previous messages (0-99)**. It contr
 
 # Web Search
 
-Web search uses the active Tavily or Brave Search provider configured in Settings → Web search. Register both API keys and choose one provider. API models use the web_search function tool, including compatible gateways. Enable Web search in the search menu before sending a prompt; the model decides whether to call it. A RAG setting can remain active alongside external search. Search results are untrusted reference material and retain source URLs. CLI and local-model search capabilities are unchanged.
+In Settings → Web search, choose built-in search or configure a Tavily or Brave Search key. Supported Gemini text chats, including Hydrogen and Neon, use Google Search in built-in mode. The first turn selected for Google Search asks permission to switch the conversation to manual saving. Google search suggestions appear with the answer. With external search, API models use the web_search function tool, including compatible gateways. Enable Web search in the search menu before sending a prompt; the model decides whether to call it. A RAG setting can remain active alongside external search. Search results are untrusted reference material and retain source URLs. CLI and local-model search capabilities are unchanged.
 
 Web and RAG preferences are saved per workspace. An unsupported capability remains remembered but inactive across model switches and automatically returns when a compatible model is selected. Combined RAG settings remain the way to search several underlying indexes from Chat.
 

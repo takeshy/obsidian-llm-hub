@@ -68,13 +68,26 @@ export function getOfficialResponsesProvider(baseUrl: string): "openai" | "xai" 
   return null;
 }
 
-export function providerSupportsWebSearch(provider: ApiProviderConfig, modelName: string, search?: WebSearchSettings): boolean {
+// Text models listed for Grounding with Google Search. Image and Live have separate clients.
+const googleSearchTextModels = new Set([
+  "gemini-4-carbon", "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen",
+  "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+  "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools", "gemini-3-flash-preview",
+  "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash",
+]);
+
+export function supportsGeminiGoogleSearch(model: string): boolean {
+  return googleSearchTextModels.has(model.toLowerCase().replace(/-\d{3}$/, ""));
+}
+
+export function providerSupportsWebSearch(
+  provider: ApiProviderConfig, modelName: string, search?: WebSearchSettings, canShowGoogleSuggestions = false,
+): boolean {
   if (search && resolveWebSearchMode(search) === "external") {
     if (!isWebSearchConfigured(search)) return false;
     return provider.type === "gemini" || !/^(?:dall-e|gpt-image|grok-imagine-(?:image|video))/i.test(modelName);
   }
-  // Gemini requires a configured external search provider.
-  if (provider.type === "gemini") return false;
+  if (provider.type === "gemini") return canShowGoogleSuggestions && supportsGeminiGoogleSearch(modelName);
   if (isOfficialOpenAiProvider(provider)) return !/^(?:dall-e|gpt-image)/i.test(modelName);
   if (isOfficialGrokProvider(provider)) return !/^grok-imagine-(?:image|video)/i.test(modelName);
   return isOfficialAnthropicProvider(provider);

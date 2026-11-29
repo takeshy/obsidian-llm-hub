@@ -19,13 +19,13 @@ const DEVICE_CHANGE_DEBOUNCE_MS = 200;
 
 interface Props {
   plugin: LlmHubPlugin; providers: ApiProviderConfig[]; messages: Message[];
-  selectedRagSetting: string | null; initialFileAccess: boolean;
+  selectedRagSetting: string | null; initialFileAccess: boolean; historyEnabled: boolean;
   onStart: () => void; onTranscript: (messages: Message[]) => void;
   onReveal: () => void; onClose: (messages: Message[]) => void;
 }
 
 /** Setup is modal; the same mounted session moves its controls into the chat composer on Start. */
-export default function LiveConversation({ plugin, providers, messages, selectedRagSetting, initialFileAccess, onStart, onTranscript, onReveal, onClose }: Props) {
+export default function LiveConversation({ plugin, providers, messages, selectedRagSetting, initialFileAccess, historyEnabled, onStart, onTranscript, onReveal, onClose }: Props) {
   const [providerId, setProviderId] = useState(providers[0].id);
   const provider = providers.find(item => item.id === providerId) ?? providers[0];
   const kind = getLiveProvider(provider)!;
@@ -341,7 +341,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
         {kind === "gemini" && searchSupported && <label className="llm-hub-live-check"><input type="checkbox" checked={webSearch} disabled={state !== "idle"} onChange={event => setWebSearch(event.target.checked)} />{t("live.webSearch")}</label>}
         {ragNames.length > 0 && <label className="llm-hub-live-rag">RAG<select aria-label="RAG" value={ragName} disabled={state !== "idle"} onChange={event => { setRagName(event.target.value); setRagReport(null); }}><option value="">{t("live.noRag")}</option>{ragNames.map(name => <option key={name}>{name}</option>)}</select></label>}
         {ragName && <p className="llm-hub-live-description">{t("live.ragScope")}</p>}
-        <p className="llm-hub-live-description">{t(useWebSearch ? "live.webSearchHistory" : plugin.settings.saveChatHistory ? "live.historySaved" : "live.historyDisabled")}</p>
+        <p className="llm-hub-live-description">{t(useWebSearch ? "live.webSearchHistory" : historyEnabled ? "live.historySaved" : "live.historyDisabled")}</p>
         {report}
       </div>
       <div className="llm-hub-live-actions">
