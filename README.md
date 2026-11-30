@@ -77,7 +77,7 @@ The AI Chat feature provides an interactive conversation interface with your cho
 
 ## Per-message tool selection
 
-In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Select tools and skills per chat message** (off by default). Before each text chat reply, Jev or Gemini can select any combination of enabled tools, skills and MCP servers. For example, a question about the current note can use `read_note`, while a greeting can go straight to the main model with no plugin tools. An explicitly invoked `/skill` stays available for that turn. With Vault writes enabled, asking to create a skill can select the built-in `skill-creator` even in a new chat. It previews the files and asks for confirmation before saving them. Enable the new skill to apply its `SYSTEM.md` preferences on subsequent turns.
+In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Select tools and skills per chat message** (off by default). Web search, Vault tools, RAG search and OKF bundles follow your chat selections on every turn. For example, if Vault access is read-only, the chat model can use `read_note` whenever needed. Jev or Gemini selects among skills, MCP servers, JavaScript execution and workflow specification lookup. An explicitly invoked `/skill` stays available for that turn. With Vault writes enabled, asking to create a skill can select the built-in `skill-creator` even in a new chat. It previews the files and asks for confirmation before saving them. Enable the new skill to apply its `SYSTEM.md` preferences on subsequent turns.
 
 Routing sends the message, short excerpts from up to two previous messages, attachment names and types, and candidate descriptions to the decision service. This also applies when chatting with a local model or CLI and may incur API charges. Typing directly in the Claude terminal bypasses the chat composer and its routing. CLI-native tools are managed by the CLI. If the decision service is unavailable, chat uses the enabled selection.
 
@@ -132,7 +132,7 @@ In **Settings → Web search**, choose **Built-in search (default)**, **Tavily**
 
 API references: [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search), [Brave Search](https://api-dashboard.search.brave.com/app/documentation/web-search).
 
-Enable **Web search** in the search menu before sending a prompt. It can be combined with a RAG setting. With per-message tool selection enabled, the decision model offers search to the answering model only for messages that need it, such as questions about the latest release. Turning Web search off excludes it from routing. Source links are retained in chat history. External search fees are billed by Tavily or Brave Search and are separate from AI token-cost estimates.
+Enable **Web search** in the search menu before sending a prompt. It can be combined with a RAG setting. When enabled for a supported model, Web search is available on every turn, including when per-message tool selection is on. Source links are retained in chat history. External search fees are billed by Tavily or Brave Search and are separate from AI token-cost estimates.
 
 ## Slash Commands
 

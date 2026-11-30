@@ -1,10 +1,13 @@
-import type { DecisionQuestions } from "obsidian-llm-hub-common/core";
+import { VAULT_TOOL_NAMES, type DecisionQuestions } from "obsidian-llm-hub-common/core";
 import type { LlmHubSettings, McpServerConfig, Message, ToolDefinition } from "../types";
 import { evaluateDecision } from "./decisionClient";
 import { builtinFolderPath, getBuiltinSkillMetadata } from "./builtinSkills";
 import { getRagDecisionConfig } from "./ragDecision";
+import { READ_OKF_DOCUMENT_TOOL_NAME } from "./okfDocumentTool";
+import { RAG_SEARCH_TOOL_NAME } from "./ragSearchTool";
 import type { SkillMetadata } from "./skillsLoader";
 
+const userSelectedToolNames = new Set([...VAULT_TOOL_NAMES, RAG_SEARCH_TOOL_NAME, READ_OKF_DOCUMENT_TOOL_NAME]);
 const creatorPath = builtinFolderPath("skill-creator");
 
 interface ChatCapabilities {
@@ -38,19 +41,18 @@ export async function routeChatCapabilities(
     if (creator) skillCandidates = [...skillCandidates, creator];
   }
   const catalog = [
-    ...candidates.tools.map((tool, i) => ({ id: `tool_${i}`, kind: "tool", name: tool.name, description: tool.description })),
+    ...candidates.tools.flatMap((tool, i) => userSelectedToolNames.has(tool.name) ? [] : [
+      { id: `tool_${i}`, kind: "tool", name: tool.name, description: tool.description },
+    ]),
     ...skillCandidates.map((skill, i) => ({ id: `skill_${i}`, kind: "skill", name: skill.name, description: skill.description, requested: skill.folderPath === requestedSkill })),
     ...candidates.servers.map((server, i) => ({ id: `server_${i}`, kind: "MCP server", name: server.name, description: server.toolHints?.join(", ") || "" })),
-    ...(candidates.webSearch ? [{ id: "web_search", kind: "tool", name: "web_search", description: "Look up current public information on the web." }] : []),
   ];
   if (!catalog.length) return { ...candidates, routed: true };
   const questions: DecisionQuestions = {};
   for (const { id, kind } of catalog) {
     questions[id] = {
       type: "boolean",
-      instructions: id === "web_search"
-        ? "Would answering accurately require checking current public information or a web source? Select true for the latest model or release, current prices, schedules, news, or a request to search the web. Select false when the user asks to avoid web search or the supplied context already answers the request."
-        : `Select the ${kind} identified by ${id} if its described purpose matches the user's request or a supporting step. For a reply to a proposal, use the recent conversation to identify the task being continued. Choose false if this capability has no role in the task.`,
+      instructions: `Select the ${kind} identified by ${id} if its described purpose matches the user's request or a supporting step. For a reply to a proposal, use the recent conversation to identify the task being continued. Choose false if this capability has no role in the task.`,
     };
   }
   const input = JSON.stringify({
@@ -64,14 +66,12 @@ export async function routeChatCapabilities(
     signal.throwIfAborted();
     if (typeof answers !== "object") throw new Error("Expected named decisions");
     const skills = skillCandidates.filter((skill, i) => skill.folderPath === requestedSkill || answers[`skill_${i}`] === true);
-    const creatingSkill = skills.some(skill => skill.folderPath === creatorPath);
     return {
       routed: true,
-      tools: candidates.tools.filter((tool, i) => answers[`tool_${i}`] === true
-        || (creatingSkill && (tool.name === "create_note" || tool.name === "read_note"))),
+      tools: candidates.tools.filter((tool, i) => userSelectedToolNames.has(tool.name) || answers[`tool_${i}`] === true),
       skills,
       servers: candidates.servers.filter((_, i) => answers[`server_${i}`] === true),
-      webSearch: candidates.webSearch && answers.web_search === true,
+      webSearch: candidates.webSearch,
     };
   } catch (error) {
     signal.throwIfAborted();

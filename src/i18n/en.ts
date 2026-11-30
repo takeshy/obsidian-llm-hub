@@ -4,7 +4,7 @@ import type { SharedTranslationKey } from "obsidian-llm-hub-common/i18n";
 export const en = {
   "input.historyLimit": "Past messages to resend (0-99)",
   "settings.chatRouting": "Select tools and skills per chat message",
-  "settings.chatRouting.desc": "Send the message, recent chat context, attachment names and candidate descriptions to the selected decision service before the main model runs. It chooses which enabled tools, skills and MCP servers to offer for that message, including none. Additional API charges may apply.",
+  "settings.chatRouting.desc": "Send the message, recent chat context, attachment names and candidate descriptions to the selected decision service before the main model runs. Web search, vault tools, RAG search and OKF bundles follow your chat settings. The service selects among skills, MCP servers, JavaScript execution and workflow specification lookup. Additional API charges may apply.",
   "settings.ragDecision": "RAG evaluation",
   "settings.ragDecisionModel": "Decision model",
   "settings.ragDecisionModel.desc": "Choose Jev or Gemini. Gemini uses a fixed decision model and only requires a saved provider API key. Chat model selections do not affect evaluation. Used by chat, RAG search, workflows, and Discord.",
