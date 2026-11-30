@@ -2,6 +2,7 @@ import type { SharedTranslationKey } from "obsidian-llm-hub-common/i18n";
 
 // English translations (base language)
 export const en = {
+  "input.historyLimit": "Past messages to resend (0-99)",
   "settings.chatRouting": "Select tools and skills per chat message",
   "settings.chatRouting.desc": "Send the message, recent chat context, attachment names and candidate descriptions to the selected decision service before the main model runs. It chooses which enabled tools, skills and MCP servers to offer for that message, including none. Additional API charges may apply.",
   "settings.ragDecision": "RAG evaluation",

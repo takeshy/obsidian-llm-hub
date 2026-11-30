@@ -168,6 +168,8 @@ Reference files and variables by typing `@`:
 
 Attach files directly: Images (PNG, JPEG, GIF, WebP), PDFs, Text files
 
+Gemini can use an earlier PDF or image through its conversation ID. When the plugin resends local history, it includes attachments from the messages within the replay limit. With Ollama, images are sent directly and PDFs use their extractable text.
+
 ## Function Calling (Vault Operations)
 
 The AI can interact with your vault using these tools:
@@ -199,7 +201,7 @@ When the AI handles notes in Chat, it uses Vault tools. Control which vault tool
 | **Vault: Read only** | Search and read without file changes | `read_note`, `read_timeline`, `search_notes`, `list_notes`, `list_folders`, `get_active_note_info` |
 | **Vault: Off** | No vault access | None |
 
-The same Database icon menu also has **Previous messages (0-99)**. This controls how many messages before the current prompt are sent to the model as conversation context. Set it to **0** to send only the current prompt, such as when processing unrelated files one at a time. The value is saved for the workspace.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. This also applies when a turn uses automatic tool and skill selection or native Google Search has disabled local autosave for the chat. Start a new chat to ask an unrelated question with a fresh context. The value is saved for the workspace.
 
 **When to use each mode:**
 

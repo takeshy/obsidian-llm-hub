@@ -1,5 +1,6 @@
 // Japanese translations
 export const ja: Record<string, string> = {
+  "input.historyLimit": "再送する過去メッセージ数 (0〜99)",
   "settings.chatRouting": "メッセージごとにツールとスキルを選ぶ",
   "settings.chatRouting.desc": "メインモデルの実行前に、メッセージ・直近の会話・添付名・候補の説明を判定サービスに送信します。有効なツール・スキル・MCPサーバーから必要なものだけを選び、不要な場合はすべて省きます。追加のAPI料金がかかる場合があります。",
   "settings.ragDecision": "RAG判定",

@@ -10,7 +10,7 @@ timestamp: 2026-07-05T00:00:00Z
 
 Vault tools are function-calling tools used by chat to operate on the Obsidian vault. They work with all providers that support function calling (Gemini, OpenAI-compatible, Anthropic, CLI, and compatible local servers). Users control them from the Database icon tool menu.
 
-The Database icon menu also contains the chat **Previous messages (0-99)** setting. This is a conversation-context control rather than a vault permission: 0 sends only the current prompt, while a higher value includes that many preceding messages. It does not delete messages from the visible or saved chat history.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. Start a new chat to ask an unrelated question with a fresh context.
 
 # Tool Modes
 

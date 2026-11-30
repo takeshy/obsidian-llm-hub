@@ -4,7 +4,7 @@ import { DEFAULT_WEB_SEARCH_SETTINGS } from "obsidian-llm-hub-common/core";
 import { requestUrl } from "obsidian";
 vi.mock("obsidian", async importOriginal => ({ ...await importOriginal<typeof import("obsidian")>(), requestUrl: vi.fn() }));
 const searchSettings = { ...DEFAULT_WEB_SEARCH_SETTINGS, provider: "tavily" as const, tavilyApiKey: "search-key" };
-import type { StreamChunk, ModelType, ReasoningEffort } from "src/types";
+import type { Message, StreamChunk, ModelType, ReasoningEffort } from "src/types";
 import type { App } from "obsidian";
 import { getEnabledVaultTools } from "obsidian-llm-hub-common/core";
 import { executeToolCall } from "../vault/toolExecutor";
@@ -77,6 +77,36 @@ describe("Gemini shared runner wiring", () => {
     for await (const chunk of stream) chunks.push(chunk);
     return chunks;
   }
+  it.each([undefined, "previous-id"])("sends a text follow-up with previousInteractionId=%s", async previousInteractionId => {
+    const history: Message[] = [
+      { role: "user", timestamp: 0, content: "Compare the files.", attachments: [
+        { name: "report.pdf", type: "pdf", mimeType: "application/pdf", data: "cGRm" },
+        { name: "chart.png", type: "image", mimeType: "image/png", data: "aW1n" },
+      ] },
+      { role: "assistant", timestamp: 1, content: "They show the same chart." },
+      { role: "user", timestamp: 2, content: "What does the chart say?" },
+    ];
+    create.mockResolvedValue(events([{ event_type: "interaction.completed", interaction: { status: "completed" } }]));
+    const chunks = await all(new GeminiClient("key").chatWithToolsStream(history, [], undefined, undefined, undefined, false, { previousInteractionId }));
+    expect(chunks.at(-1)?.type).toBe("done");
+    const request = create.mock.calls[0][0];
+    expect(request.previous_interaction_id).toBe(previousInteractionId);
+    if (previousInteractionId) {
+      expect(request.input).toBe(history[2].content);
+    } else {
+      expect(request.input).toEqual([
+        { type: "text", text: "[Previous conversation]\n" },
+        { type: "text", text: "\nUser: " },
+        { type: "document", mime_type: "application/pdf", data: "cGRm" },
+        { type: "image", mime_type: "image/png", data: "aW1n" },
+        { type: "text", text: history[0].content },
+        { type: "text", text: "\nAssistant: " },
+        { type: "text", text: history[1].content },
+        { type: "text", text: "\n[Current message]\n" },
+        { type: "text", text: history[2].content },
+      ]);
+    }
+  });
   it("writes the confirmed skill files and sends enabled profile instructions on a later tool-free turn", async () => {
     const files = new Map<string, string>();
     const app = { vault: {
@@ -254,6 +284,7 @@ describe("native Gemini search selection", () => {
     "passes Google Search alongside selected functions and returns required suggestions for %s", async model => {
       const html = "<div>Google search suggestions</div>";
       create.mockResolvedValue(events([
+        { event_type: "interaction.created", interaction: { id: "search-turn" } },
         { event_type: "step.delta", delta: { type: "text", text: "Grounded answer" } },
         { event_type: "step.delta", delta: { type: "google_search_result", result: [{ search_suggestions: html }] } },
         { event_type: "interaction.completed", interaction: { status: "completed" } },
@@ -262,7 +293,9 @@ describe("native Gemini search selection", () => {
       const client = new GeminiClient("key", model as ModelType);
       for await (const chunk of client.chatWithToolsStream([{ role: "user", content: "news", timestamp: 0 }],
         [{ name: "read_note", description: "Read a note", parameters: { type: "object", properties: {} } }],
-        undefined, undefined, undefined, true, { googleSearchAllowed: true })) chunks.push(chunk);
+        undefined, undefined, undefined, true, { googleSearchAllowed: true, previousInteractionId: "previous-turn" })) chunks.push(chunk);
+      expect(create.mock.calls[0][0].previous_interaction_id).toBe("previous-turn");
+      expect(chunks.at(-1)?.interactionId).toBe("search-turn");
       expect(create.mock.calls[0][0].tools).toEqual(expect.arrayContaining([
         expect.objectContaining({ type: "function", name: "read_note" }), { type: "google_search" },
       ]));

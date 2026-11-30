@@ -1915,7 +1915,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const { displayContent: resolvedDisplayContent, llmContent: resolvedContent } = await resolveMessageVariables(content);
 				// Separate image attachments (sent as multimodal) from non-image (text fallback)
 				const imageAttachments = attachments?.filter(a => a.type === "image") ?? [];
-				const nonImageAttachments = attachments?.filter(a => a.type !== "image") ?? [];
+				const nonImageAttachments = attachments?.filter(a => a.type !== "image" && !(llmConfig.framework === "ollama" && a.type === "pdf")) ?? [];
 				const localLlmContent = `${resolvedContent}${buildLocalLlmAttachmentContext(nonImageAttachments.length > 0 ? nonImageAttachments : undefined)}`.trim();
 
 				// When skill is invoked without message, use skill name as trigger
@@ -3182,13 +3182,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					stream.ragUsed = localRagSources.length > 0;
 					const startTime = Date.now();
 
-					// Resolve previous interaction ID for Interactions API conversation chaining.
-					// Only chain when the most recent assistant message (array tail) carries an
-					// interactionId.  If it doesn't (old chat history, image generation response,
-					// CLI response, etc.) we fall back to local history replay in gemini.ts.
+					// Only the latest assistant response can continue this conversation.
 					const previousInteractionId = (() => {
-						// Server-side chaining would bypass the configured local history limit.
-						if (getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding || capabilities.routed || messages.length > maxPreviousMessages) return undefined;
 						for (let i = messages.length - 1; i >= 0; i--) {
 							if (messages[i].role === "assistant") {
 								return messages[i].interactionId;  // undefined if absent → fallback

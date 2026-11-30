@@ -43,7 +43,7 @@ Audio goes directly to the selected provider; API charges apply and the output v
 
 # Conversation Context Limit
 
-The Database icon tool menu also contains **Previous messages (0-99)**. It controls how many messages before the current prompt are sent to the model. A value of 0 disables prior conversation injection and sends only the current prompt; this is useful when processing unrelated PDFs or notes one at a time. The selected value is saved in workspace state and applies across supported chat providers.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. Start a new chat to ask an unrelated question with a fresh context.
 
 # Web Search
 
