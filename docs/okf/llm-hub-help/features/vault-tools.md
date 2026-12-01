@@ -10,7 +10,7 @@ timestamp: 2026-07-05T00:00:00Z
 
 Vault tools are function-calling tools used by chat to operate on the Obsidian vault. They work with all providers that support function calling (Gemini, OpenAI-compatible, Anthropic, CLI, and compatible local servers). Users control them from the Database icon tool menu.
 
-In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. Start a new chat to ask an unrelated question with a fresh context.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, Gemini receives only the current message and its attachments, without a previous interaction ID. At **1–99**, Gemini Interactions uses the latest assistant response’s ID when available, even if the conversation exceeds the selected count.
 
 # Tool Modes
 

@@ -10,7 +10,7 @@ timestamp: 2026-07-05T00:00:00Z
 
 MCP servers are configured in Settings -> MCP Servers with a name, a transport, and an enabled flag. The HTTP transport takes a Streamable HTTP URL and optional JSON headers. The stdio transport (desktop only) launches a local server process with a command, arguments, optional environment variables, and a framing protocol (content-length or newline). The Test connection action verifies the server and stores tool hints for display.
 
-In chat, users enable MCP servers from the tool settings opened by the Database icon. In workflows, the `mcp` node calls configured MCP server tools.
+In chat, users enable MCP servers from the Skills & MCP selector. In workflows, the `mcp` node calls configured MCP server tools.
 
 Tool calls require approval unless the server's **Always approve** setting is enabled or the exact tool name is in its allowed list. The approval dialog shows the server, tool, and arguments, and offers **Allow once**, **Always allow this tool**, and **Deny**. Closing the dialog denies the call. Remove an allowed tool in the server settings and save to require approval again. Servers not saved in settings can only be approved for one call.
 

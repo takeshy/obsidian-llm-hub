@@ -5176,6 +5176,17 @@ button.llm-hub-fork-btn {
 }
 
 /* Filter (or title) and the close button stay put while the list scrolls. */
+.llm-hub-chip-group-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75em;
+  padding: 4px 8px;
+}
+.llm-hub-chip-group-filter label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
 .llm-hub-skill-dropdown-header {
   display: flex;
   align-items: center;
@@ -5203,15 +5214,9 @@ button.llm-hub-fork-btn {
   font-size: var(--font-ui-small);
 }
 
-.llm-hub-skill-dropdown-title {
-  flex: 1;
-  min-width: 0;
-  padding: 0 6px;
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-}
 
 .llm-hub-skill-dropdown-close {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   justify-content: center;

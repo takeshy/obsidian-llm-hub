@@ -77,9 +77,11 @@ The AI Chat feature provides an interactive conversation interface with your cho
 
 ## Per-message tool selection
 
-In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Select tools and skills per chat message** (off by default). Web search, Vault tools, RAG search and OKF bundles follow your chat selections on every turn. For example, if Vault access is read-only, the chat model can use `read_note` whenever needed. Jev or Gemini selects among skills, MCP servers, JavaScript execution and workflow specification lookup. An explicitly invoked `/skill` stays available for that turn. With Vault writes enabled, asking to create a skill can select the built-in `skill-creator` even in a new chat. It previews the files and asks for confirmation before saving them. Enable the new skill to apply its `SYSTEM.md` preferences on subsequent turns.
+In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Select tools and skills per chat message** (off by default). Web search, Vault tools and RAG search follow your chat selections on every turn. For example, if Vault access is read-only, the chat model can use `read_note` whenever needed. Jev or Gemini keeps every skill, MCP server and OKF bundle you select, including a skill invoked with a slash command. For each message it can add other available skills, configured MCP servers and OKF bundles, and offer JavaScript execution or workflow specification lookup. It sends the indexes of optional OKF bundles to the decision service. Additions apply only to that reply. With a configured decision service, you can also toggle **Automatic tool selection** in the Vault tool menu. With Vault writes enabled, asking to create a skill can select the built-in `skill-creator` even in a new chat. It previews the files and asks for confirmation before saving them. Enable the new skill to apply its `SYSTEM.md` preferences on subsequent turns.
 
-Routing sends the message, short excerpts from up to two previous messages, attachment names and types, and candidate descriptions to the decision service. This also applies when chatting with a local model or CLI and may incur API charges. Typing directly in the Claude terminal bypasses the chat composer and its routing. CLI-native tools are managed by the CLI. If the decision service is unavailable, chat uses the enabled selection.
+<img src="docs/images/vault.png" width="501" alt="Vault menu with four access modes, automatic tool selection enabled, read-aloud and past message count">
+
+Routing sends the message, short excerpts from up to two previous messages, attachment names and types, candidate descriptions and optional OKF indexes to the decision service. This also applies when chatting with a local model or CLI and may incur API charges. Typing directly in the Claude terminal bypasses the chat composer and its routing. CLI-native tools are managed by the CLI. If the decision service is unavailable, chat uses the enabled selection.
 
 ## Voice Input and Read-Aloud
 
@@ -201,7 +203,7 @@ When the AI handles notes in Chat, it uses Vault tools. Control which vault tool
 | **Vault: Read only** | Search and read without file changes | `read_note`, `read_timeline`, `search_notes`, `list_notes`, `list_folders`, `get_active_note_info` |
 | **Vault: Off** | No vault access | None |
 
-In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. This also applies when a turn uses automatic tool and skill selection or native Google Search has disabled local autosave for the chat. Start a new chat to ask an unrelated question with a fresh context. The value is saved for the workspace.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, Gemini receives only the current message and its attachments, without a previous interaction ID. At **1–99**, Gemini Interactions uses the latest assistant response’s ID when available, even if the conversation exceeds the selected count. This also applies when a turn uses automatic tool and skill selection or native Google Search has disabled local autosave for the chat. The value is saved for the workspace.
 
 **When to use each mode:**
 
@@ -308,8 +310,10 @@ You can paste a full command line into **Command**; inline arguments are prepend
 
 **Using MCP tools:**
 
-- **In Chat:** Click the Database icon (📦) to open tool settings. Enable/disable MCP servers per conversation.
+- **In Chat:** Click **+** in the row with the sparkles icon to select skills and MCP servers. Filter the list by **All**, **Skills** or **MCP**. Changing the filter preserves your selections.
 - **In Workflows:** Use the `mcp` node to call MCP server tools.
+
+<img src="docs/images/mcp_skills.png" width="491" alt="Skill and MCP selector with a search field and All, Skills and MCP filters">
 
 **Tool approval:** By default, each call shows the server name, tool name, and arguments. Choose **Allow once**, **Always allow this tool**, or **Deny**; closing the dialog denies the call. In each server’s settings, enable **Always approve** to skip all confirmations, or remove a tool from the allowed list and save to require approval again. Unsaved servers only support one-time approval.
 

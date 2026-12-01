@@ -43,7 +43,7 @@ Audio goes directly to the selected provider; API charges apply and the output v
 
 # Conversation Context Limit
 
-In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, it sends only the current message. Gemini Interactions can still continue the server-side conversation by ID at any setting, including **0**. Start a new chat to ask an unrelated question with a fresh context.
+In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, Gemini receives only the current message and its attachments, without a previous interaction ID. At **1–99**, Gemini Interactions uses the latest assistant response’s ID when available, even if the conversation exceeds the selected count.
 
 # Web Search
 

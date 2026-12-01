@@ -1,8 +1,12 @@
 // Japanese translations
 export const ja: Record<string, string> = {
   "input.historyLimit": "再送する過去メッセージ数 (0〜99)",
+  "input.skillsAndMcp": "スキル・MCP",
+  "input.filterAll": "すべて",
+  "input.filterSkills": "スキル",
+  "input.autoToolSelection": "自動ツール選択",
   "settings.chatRouting": "メッセージごとにツールとスキルを選ぶ",
-  "settings.chatRouting.desc": "メインモデルの実行前に、メッセージ・直近の会話・添付名・候補の説明を判定サービスに送信します。Web検索・Vaultツール・RAG検索・OKFバンドルにはチャットで指定した設定が適用されます。判定サービスは、スキル・MCPサーバー・JavaScript実行・ワークフロー仕様の取得から必要なものを選びます。追加のAPI料金がかかる場合があります。",
+  "settings.chatRouting.desc": "選択済みのスキル・MCP・OKFは必ず含めます。判定サービスにメッセージ・直近の会話・添付名・追加候補の説明とOKFの索引を送信し、必要なものをそのターンだけ追加します。Web検索・Vaultツール・RAG検索はチャットの設定に従います。追加のAPI料金がかかる場合があります。",
   "settings.ragDecision": "RAG判定",
   "settings.ragDecisionModel": "判定モデル",
   "settings.ragDecisionModel.desc": "Jev、またはGemini（gemini-decision-1固定）を選びます。GeminiはAPIプロバイダーにキーが登録済みなら利用でき、チャット用モデルの選択状態には依存しません。Chat・RAG Search・Workflow・Discordで共通です。",
