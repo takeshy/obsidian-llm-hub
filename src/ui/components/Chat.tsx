@@ -1686,7 +1686,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					let receivedSessionId: string | null = null;
 
 					// Get vault base path for working directory
-					const vaultBasePath = (plugin.app.vault.adapter as unknown as { basePath?: string }).basePath || ".";
+					const vaultBasePath = (plugin.app.vault.adapter as unknown as { basePath?: string }).basePath;
+					if (isClaudeCli && !vaultBasePath) throw new Error("Claude print chat requires a local vault directory.");
 
 					// Determine current provider name
 					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
@@ -1712,7 +1713,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 								? cliConfig.claudeCliPath
 								: cliConfig.codexCliPath;
 						session = new PersistentCliSession(
-							currentProvider, vaultBasePath,
+							currentProvider, vaultBasePath || ".",
 							customCliPath, storedSessionId,
 							cliConfig.codexCliModel,
 							codexMcpUrl,
@@ -1780,6 +1781,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						// Append this iteration's processed content to accumulated display
 						fullContent += (fullContent && markerResult.processedContent ? "\n\n" : "") + markerResult.processedContent;
 						processedContent = fullContent;
+						// A stop in the next iteration starts from the processed output, not raw markers.
+						streamedContent = fullContent;
 						if (isActive()) setStreamingContent(fullContent);
 
 						// User cancelled mid-marker execution — stop the agent loop.

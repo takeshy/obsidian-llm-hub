@@ -781,6 +781,8 @@ Windows では[公式ドキュメント](https://opencode.ai/docs/ja/windows-wsl
 3. Claude CLI セクションで「Verify」をクリック
 4. チャットのモデル一覧で **Claude CLI** を選ぶと、いつもの入力欄から `claude -p` でメッセージを送信でき、返信も同じチャットに表示されます。
 
+通常チャットでは Vault を作業ディレクトリとし、LLM Hub は Vault 内の読み取りを事前に許可します。Claude Code で追加の作業ディレクトリを明示した場合は、その権限設定が適用されます。今回添付したファイルはすべて送信します。過去の画像・PDF・テキストは、base64 換算で合計 16 MiB に収まるものを新しい順に再送します。
+
 **Codex CLI:**
 
 1. [Codex CLI](https://github.com/openai/codex) をインストール: `npm install -g @openai/codex`

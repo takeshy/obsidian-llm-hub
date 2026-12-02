@@ -789,6 +789,8 @@ OpenCode [recommends WSL](https://opencode.ai/docs/ja/windows-wsl) on Windows fo
 3. Click "Verify" in Claude CLI section
 4. Select **Claude CLI** in the chat model picker. Messages use `claude -p` and replies appear in the regular chat.
 
+Print chat uses the vault as its working directory. LLM Hub pre-approves reads under the vault. Additional working directories explicitly configured in Claude Code follow its permission settings. Current attachments are sent in full. Earlier images, PDFs and text files share a 16 MiB base64 replay budget, with the newest files considered first.
+
 **Codex CLI:**
 1. Install [Codex CLI](https://github.com/openai/codex): `npm install -g @openai/codex`
 2. Authenticate with `codex`

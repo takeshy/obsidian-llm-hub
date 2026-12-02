@@ -1217,33 +1217,52 @@ export class CodexCliProvider extends BaseCliProvider {
   }
 }
 
+/** Budget in base64 bytes for earlier messages only. */
+const CLAUDE_REPLAY_ATTACHMENT_BUDGET = 16 * 1024 * 1024;
+
+type ClaudePrintBlock =
+  | { type: "text"; text: string }
+  | { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } };
+
 /** Claude's stream-json user message accepts text, images and PDF documents. */
 function claudePrintContent(messages: Message[], userText: string) {
   if (!messages.some(message => message.attachments?.length)) {
     return messages.length > 1 ? formatHistoryAsPrompt(messages, "") : userText;
   }
-  const blocks: Array<
-    { type: "text"; text: string } |
-    { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } }
-  > = [];
-  for (const message of messages) {
-    const text = messages.length > 1 ? `${message.role}: ${message.content}` : userText;
-    if (text) blocks.push({ type: "text", text });
-    for (const file of message.attachments ?? []) {
-      if (file.data && (file.type === "image" || file.type === "pdf")) {
-        blocks.push({ type: "text", text: file.name }, {
-          type: file.type === "image" ? "image" : "document",
-          source: { type: "base64", media_type: file.mimeType, data: file.data },
-        });
-      } else if (file.type === "text" && file.data) {
+  let budget = CLAUDE_REPLAY_ATTACHMENT_BUDGET;
+  const blocks: ClaudePrintBlock[] = [];
+  // Build backwards so the newest attachments get first use of the budget.
+  // Reversing the blocks at the end restores message order and filename labels.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    const files = message.attachments ?? [];
+    for (let j = files.length - 1; j >= 0; j--) {
+      const file = files[j];
+      if (!file.data || (file.type !== "image" && file.type !== "pdf" && file.type !== "text")) {
+        blocks.push({ type: "text", text: `Attachment unavailable: ${file.name} (${file.type})` });
+        continue;
+      }
+      if (i < messages.length - 1) {
+        if (file.data.length > budget) {
+          blocks.push({ type: "text", text: `Earlier attachment omitted (size limit): ${file.name} (${file.type})` });
+          continue;
+        }
+        budget -= file.data.length;
+      }
+      if (file.type === "text") {
         const bytes = Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
         blocks.push({ type: "text", text: `${file.name}\n${new TextDecoder().decode(bytes)}` });
       } else {
-        blocks.push({ type: "text", text: `Attachment unavailable: ${file.name} (${file.type})` });
+        blocks.push({
+          type: file.type === "image" ? "image" : "document",
+          source: { type: "base64", media_type: file.mimeType, data: file.data },
+        }, { type: "text", text: file.name });
       }
     }
+    const text = messages.length > 1 ? `${message.role}: ${message.content}` : userText;
+    if (text) blocks.push({ type: "text", text });
   }
-  return blocks;
+  return blocks.reverse();
 }
 
 // Only fixed flags and quoted environment references enter the wrapper command.
@@ -1251,21 +1270,33 @@ function spawnClaudePrint(invocation: ResolvedCommand, cwd: string, systemPrompt
   const { spawn } = getChildProcess();
   const { command, shell, args } = invocation;
   const env = buildCliEnvironment() ?? {};
+  const settings = JSON.stringify({ permissions: {
+    allow: ["Read(./**)"],
+    blockReadsOutsideWorkingDirectories: true,
+  } });
+  const needsPromptFile = systemPrompt && (shell || new TextEncoder().encode(systemPrompt).length > 16_000);
   let cleanup: (() => void) | undefined;
   try {
-    if (systemPrompt && (shell || new TextEncoder().encode(systemPrompt).length > 16_000)) {
+    if (shell || needsPromptFile) {
       const fs = getNodeModule<typeof import("fs")>("fs");
       const path = getNodeModule<typeof import("path")>("path");
       const os = getNodeModule<typeof import("os")>("os");
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llm-hub-claude-"));
       cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
-      const file = path.join(dir, "system.txt");
-      fs.writeFileSync(file, systemPrompt, { mode: 0o600 });
-      if (shell) env.LLM_HUB_CLAUDE_PROMPT_FILE = file;
-      args.push("--system-prompt-file", shell ? '"%LLM_HUB_CLAUDE_PROMPT_FILE%"' : file);
-    } else if (systemPrompt) {
-      args.push("--system-prompt", systemPrompt);
+      if (shell) {
+        env.LLM_HUB_CLAUDE_SETTINGS_FILE = path.join(dir, "settings.json");
+        fs.writeFileSync(env.LLM_HUB_CLAUDE_SETTINGS_FILE, settings, { mode: 0o600 });
+        args.push("--settings", '"%LLM_HUB_CLAUDE_SETTINGS_FILE%"');
+      }
+      if (needsPromptFile) {
+        const file = path.join(dir, "system.txt");
+        fs.writeFileSync(file, systemPrompt, { mode: 0o600 });
+        if (shell) env.LLM_HUB_CLAUDE_PROMPT_FILE = file;
+        args.push("--system-prompt-file", shell ? '"%LLM_HUB_CLAUDE_PROMPT_FILE%"' : file);
+      }
     }
+    if (!shell) args.push("--settings", settings);
+    if (systemPrompt && !needsPromptFile) args.push("--system-prompt", systemPrompt);
 
     let executable = command;
     let argv = args;
@@ -1279,8 +1310,10 @@ function spawnClaudePrint(invocation: ResolvedCommand, cwd: string, systemPrompt
       windowsHide: true, windowsVerbatimArguments: shell,
     });
     // Node emits close even after a failed spawn. By then Claude has released the file.
-    if (cleanup) proc.once("close", cleanup);
-    return proc;
+    // killProcess also tries earlier, so an unload mid-turn does not leave the prompt behind.
+    const removePrompt = () => { try { cleanup?.(); } catch { /* retried on close */ } };
+    if (cleanup) proc.once("close", removePrompt);
+    return { proc, removePrompt };
   } catch (error) {
     cleanup?.();
     throw error;
@@ -1312,7 +1345,13 @@ export class PersistentCliSession {
   private workingDirectory: string;
   private customPath?: string;
   private _isAlive = false;
-  private streamedBlockText = "";
+  /** Text streamed per content block this turn, consumed when the CLI repeats the finished block. */
+  private streamedBlocks = new Map<string, Map<number, string>>();
+  private streamMessageId = "";
+  private streamBlockIndex = -1;
+  private turnHasText = false;
+  private needsSeparator = false;
+  private removePrompt?: () => void;
   private exitError = "";
   private claudeUsesWrapper = false;
 
@@ -1376,7 +1415,8 @@ export class PersistentCliSession {
     this.chunkWaiter = null;
     this.exitError = "";
 
-    const proc = spawnClaudePrint(invocation, this.workingDirectory, systemPrompt);
+    const { proc, removePrompt } = spawnClaudePrint(invocation, this.workingDirectory, systemPrompt);
+    this.removePrompt = removePrompt;
     this.claudeUsesWrapper = invocation.shell;
     this.proc = proc;
     let stderr = "";
@@ -1436,12 +1476,24 @@ export class PersistentCliSession {
 
     if (parsed.type === "stream_event") {
       const event = parsed.event as Record<string, unknown> | undefined;
-      if (event?.type === "content_block_start") this.streamedBlockText = "";
+      if (event?.type === "message_start") {
+        const message = event.message as { id?: string } | undefined;
+        this.streamMessageId = message?.id ?? "";
+        this.streamedBlocks.delete(this.streamMessageId);
+        this.streamBlockIndex = -1;
+        this.needsSeparator = this.turnHasText;
+      }
+      if (event?.type === "content_block_start") {
+        this.streamBlockIndex = typeof event.index === "number" ? event.index : this.streamBlockIndex + 1;
+        const block = event.content_block as { type?: string } | undefined;
+        if (block?.type === "text") this.recordClaudeDelta(this.streamBlockIndex, "");
+      }
       if (event?.type === "content_block_delta") {
         const delta = event.delta as Record<string, unknown> | undefined;
         if (delta?.type === "text_delta" && typeof delta.text === "string") {
-          this.streamedBlockText += delta.text;
-          this.pushChunk({ type: "text", content: delta.text });
+          const index = typeof event.index === "number" ? event.index : Math.max(0, this.streamBlockIndex);
+          this.recordClaudeDelta(index, delta.text);
+          this.pushText(delta.text);
         }
       }
     } else if (parsed.type === "assistant") {
@@ -1449,11 +1501,15 @@ export class PersistentCliSession {
       if (message && Array.isArray(message.content)) {
         for (const block of message.content as Array<Record<string, unknown>>) {
           if (block.type === "text" && typeof block.text === "string") {
-            // The CLI repeats each completed block after any incremental deltas.
-            const text = block.text.startsWith(this.streamedBlockText)
-              ? block.text.slice(this.streamedBlockText.length) : block.text;
-            this.streamedBlockText = "";
-            if (text) this.pushChunk({ type: "text", content: text });
+            // Claude emits each finished block in order; the assistant snapshot
+            // has its message ID but no block index. Consume only that message's next text block.
+            const id = typeof message.id === "string" ? message.id : this.streamMessageId;
+            const blocks = this.streamedBlocks.get(id);
+            const first = blocks?.entries().next().value;
+            const streamed = first?.[1] ?? "";
+            if (first) blocks?.delete(first[0]);
+            const text = block.text.startsWith(streamed) ? block.text.slice(streamed.length) : block.text;
+            if (text) this.pushText(text);
           }
         }
       }
@@ -1473,6 +1529,24 @@ export class PersistentCliSession {
       // End of turn — signal done but don't close (process stays alive)
       this.pushChunk({ type: "done" });
     }
+  }
+
+  private recordClaudeDelta(index: number, text: string): void {
+    let blocks = this.streamedBlocks.get(this.streamMessageId);
+    if (!blocks) {
+      blocks = new Map();
+      this.streamedBlocks.set(this.streamMessageId, blocks);
+    }
+    blocks.set(index, (blocks.get(index) ?? "") + text);
+  }
+
+  /** Separate text from consecutive assistant messages (e.g. around a tool call). */
+  private pushText(text: string): void {
+    if (!text) return;
+    if (this.needsSeparator) text = "\n\n" + text;
+    this.needsSeparator = false;
+    this.turnHasText = true;
+    this.pushChunk({ type: "text", content: text });
   }
 
   // --- Chunk queue (producer/consumer between stdout handler and sendMessage iterator) ---
@@ -1562,7 +1636,11 @@ export class PersistentCliSession {
       type: "user",
       message: { role: "user", content: claudePrintContent(messages, userMessage) },
     });
-    this.streamedBlockText = "";
+    this.streamedBlocks.clear();
+    this.streamMessageId = "";
+    this.streamBlockIndex = -1;
+    this.turnHasText = false;
+    this.needsSeparator = false;
     const abort = () => this.killProcess();
     signal?.addEventListener("abort", abort, { once: true });
     try {
@@ -1635,6 +1713,8 @@ export class PersistentCliSession {
       proc.stdin?.end();
       if (!proc.killed && proc.exitCode == null && proc.signalCode == null) proc.kill("SIGTERM");
     }
+    this.removePrompt?.();
+    this.removePrompt = undefined;
     this.proc = null;
     this.closed = true;
     this.chunkQueue = [];
