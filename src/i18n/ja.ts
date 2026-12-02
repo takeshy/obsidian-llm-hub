@@ -1,6 +1,6 @@
 // Japanese translations
 export const ja: Record<string, string> = {
-  "chat.agyGroundedHistoryOmitted": "Google 検索を使ったチャットの履歴が Antigravity CLI に保存されないよう、今回のメッセージだけを送ります。",
+  "chat.agyGroundedHistoryOmitted": "Google 検索を使ったチャットの履歴が Antigravity CLI に保存されないよう、それまでの会話は送りません。",
   "input.claudeUnsupportedAttachments": "Claude CLI に添付できるのは画像・PDF・テキストです。{{names}} を外すか、この種類のファイルに対応したモデルに切り替えてください。",
   "input.historyLimit": "再送する過去メッセージ数 (0〜99)",
   "input.skillsAndMcp": "スキル・MCP",

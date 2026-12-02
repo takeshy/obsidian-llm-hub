@@ -1410,7 +1410,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		};
 		const selected = imageGeneration ? { ...candidates, routed: false } : await routeChatCapabilities(candidates, {
 			availableSkills, availableOkfBundleIds: okfBundles.map(bundle => bundle.id),
-			availableServers: supportsMcp ? mcpServers : [],
+			// A command that names its MCP servers is a restriction routing must not widen.
+			availableServers: supportsMcp && currentSlashCommandRef.current?.enabledMcpServers == null ? mcpServers : [],
 			loadOkfIndexes: ids => loadOkfRoutingIndexes(plugin.app, getOkfRoot(), ids),
 			message, signal, history: limitConversationHistory([...messages, message], maxPreviousMessages).slice(0, -1),
 		}, plugin.settings).catch((error: unknown) => {
@@ -1523,7 +1524,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: isCodexCli ? "codex" : "none" });
 					if (!capabilities) return { message: null };
 					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
-					const { messages: allMessages, freshSession, omittedGroundedHistory } = prepareCliChatHistory(
+					const { messages: allMessages, freshSession, continuesTranscript, omittedGroundedHistory } = prepareCliChatHistory(
 						currentProvider, messages, userMessage, maxPreviousMessages,
 						!!getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding, capabilities.routed,
 					);
@@ -1697,7 +1698,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 					const existingSession = persistentCliRef.current;
 					let session: PersistentCliSession;
-					if (!freshSession && existingSession?.isAlive && existingSession.provider === currentProvider) {
+					if (continuesTranscript && existingSession?.isAlive && existingSession.provider === currentProvider) {
 						// Reuse existing persistent session
 						session = existingSession;
 					} else {
@@ -1705,7 +1706,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						// the chat history with the capabilities selected for this message.
 						existingSession?.terminate();
 						// Create new persistent session, passing stored session ID for CLI resume.
-						const storedSessionId = !freshSession && cliSession?.provider === currentProvider
+						const storedSessionId = continuesTranscript && cliSession?.provider === currentProvider
 							? cliSession.sessionId
 							: undefined;
 						const customCliPath = currentProvider === "antigravity-cli"

@@ -40,13 +40,28 @@ function setup(wrapper = false) {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Antigravity chat", () => {
+  it("resumes its transcript only while it answered the last turn", () => {
+    const user = (content: string): Message => ({ role: "user", content, timestamp: 1 });
+    const reply = (model?: Message["model"]): Message => ({ role: "assistant", content: "ok", timestamp: 1, model });
+    const resumes = (earlier: Message[], routed = false) =>
+      prepareCliChatHistory("antigravity-cli", earlier, user("now"), 10, false, routed).continuesTranscript;
+    expect(resumes([user("a"), reply("antigravity-cli")])).toBe(true);
+    // Another provider answered, or the turn failed and was saved without a model.
+    expect(resumes([user("a"), reply("antigravity-cli"), user("b"), reply("gemini-2.5-flash" as Message["model"])])).toBe(false);
+    expect(resumes([user("a"), reply("antigravity-cli"), user("b"), reply()])).toBe(false);
+    expect(resumes([user("a"), reply("antigravity-cli")], true)).toBe(false);
+    expect(prepareCliChatHistory("claude-cli", [user("a"), reply("claude-cli")], user("now"), 10, false, false).continuesTranscript).toBe(false);
+  });
+
   it.each([
     [0, false, false],
     [1, true, false],
     [1, false, true],
   ] as const)("honors a history limit of %i (grounded: %s) on the wire", async (limit, grounded, includesHistory) => {
     const turn = prepareCliChatHistory("antigravity-cli", history.slice(0, 1), history[1], limit, grounded, false);
-    expect(turn.freshSession).toBe(true);
+    // No earlier Antigravity reply: nothing to resume, so the history goes on the wire.
+    expect(turn.freshSession).toBe(false);
+    expect(turn.continuesTranscript).toBe(false);
     expect(turn.omittedGroundedHistory).toBe(grounded);
     const { provider, proc, spawn, finish } = setup();
     const stream = provider.chatStream(turn.messages, "", "/vault");
@@ -93,7 +108,9 @@ describe("Antigravity chat", () => {
     const args = spawn.mock.calls[0][1];
     expect(args[args.indexOf("--conversation") + 1]).toBe(id);
     const prompt = JSON.parse(String(proc.stdin.read())).message.content;
-    expect(prompt).not.toMatch(/old system|User: previous/);
+    // The transcript holds the earlier turns; this turn's instructions are sent again.
+    expect(prompt).not.toMatch(/User: previous/);
+    expect(prompt).toContain("System: old system");
     expect(prompt).toContain("日本語");
     finish({ event: "result", result: { status: "ERROR", error: "provider quota" } });
     expect((await pending).value).toEqual({ type: "error", error: "provider quota" });
@@ -146,6 +163,32 @@ describe("Antigravity chat", () => {
     finish();
     await expect(pending).rejects.toThrow("aborted");
     expect(fs.existsSync(directory)).toBe(false);
+  });
+
+  it("finishes at the result event when a descendant keeps stdout open", async () => {
+    const { provider, proc } = setup();
+    const stream = provider.chatStream([{ role: "user", content: "hi", timestamp: 1 }], "", "/vault");
+    const pending = (async () => { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return chunks; })();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // agy writes its result and exits, but stdout never ends and "close" never fires.
+    proc.stdout.write(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "OK" } }) + "\n");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    proc.emit("exit", 0);
+    const chunks = await pending;
+    expect(chunks).toEqual([{ type: "text", content: "OK" }, { type: "done" }]);
+    expect(proc.kill).not.toHaveBeenCalled();
+  });
+
+  it("stops reading on abort when a descendant keeps stdout open", async () => {
+    const { provider, proc } = setup();
+    const controller = new AbortController();
+    proc.kill.mockImplementation(() => proc.emit("exit", null));
+    const stream = provider.chatStream([{ role: "user", content: "hi", timestamp: 1 }], "", "/vault", controller.signal);
+    const pending = stream.next();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    controller.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(proc.kill).toHaveBeenCalled();
   });
 });
 

@@ -727,7 +727,9 @@ function formatAntigravityPrompt(messages: Message[], systemPrompt: string, resu
     }
     if (!resume || current) parts.push(`${msg.role === "user" ? "User" : "Assistant"}: ${msg.content}`);
   }
-  if (!resume && systemPrompt) parts.push(`System: ${systemPrompt}`);
+  // Send the instructions on resumed turns too: they carry per-turn content
+  // (skills, RAG context, the date) that agy's transcript would hold stale.
+  if (systemPrompt) parts.push(`System: ${systemPrompt}`);
   return parts.reverse().join("\n\n");
 }
 
@@ -777,9 +779,13 @@ export class AntigravityCliProvider extends BaseCliProvider {
     };
     let proc: ChildProcessType | undefined;
     let closed = false;
+    let exited = false;
     let stopping = false;
+    let lines: import("readline").Interface | undefined;
     const stop = () => {
-      if (!proc || closed || stopping) return;
+      // Ending the reader matters when a descendant still holds stdout open.
+      lines?.close();
+      if (!proc || closed || exited || stopping) return;
       stopping = true;
       if (invocation.shell && proc.pid) {
         getChildProcess().execFile(windowsSystemCommand("taskkill.exe"), ["/pid", String(proc.pid), "/t", "/f"],
@@ -798,14 +804,22 @@ export class AntigravityCliProvider extends BaseCliProvider {
       proc.once("error", error => { failure = error; });
       proc.stdin?.on("error", (error: Error) => { failure = error; stop(); });
       const child = proc;
-      const exit = new Promise<number | null>(resolve => child.once("close", (code: number | null) => {
-        closed = true;
-        removeFiles();
-        resolve(code);
-      }));
+      // "close" waits for stdio, which a descendant that inherited stdout can hold
+      // open after agy exits. The exit code comes from "exit" instead.
+      const exit = new Promise<number | null>(resolve => {
+        child.once("exit", (code: number | null) => {
+          exited = true;
+          resolve(code);
+        });
+        child.once("close", (code: number | null) => {
+          closed = true;
+          removeFiles();
+          resolve(code);
+        });
+      });
       signal?.addEventListener("abort", stop, { once: true });
       if (!proc.stdout || !proc.stdin) throw new Error("Antigravity CLI pipes unavailable");
-      const lines = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
+      lines = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
       proc.stdin.end(JSON.stringify({ event: "user", message: { content: prompt } }) + "\n");
       let responseStep: number | undefined;
       let streamed = "";
@@ -820,7 +834,11 @@ export class AntigravityCliProvider extends BaseCliProvider {
           continue;
         }
         const step = event.step_update;
-        if (event.event === "result") result = event.result;
+        if (event.event === "result") {
+          // Stop at the final event rather than waiting for EOF, which may never come.
+          result = event.result;
+          break;
+        }
         if (event.event === "step_update" && step?.step_type === "agent_response" && step.text_delta) {
           const separator = responseStep !== undefined && responseStep !== step.step_index ? "\n\n" : "";
           if (responseStep !== step.step_index) streamed = "";
@@ -829,6 +847,9 @@ export class AntigravityCliProvider extends BaseCliProvider {
           yield { type: "text", content: separator + step.text_delta };
         }
       }
+      lines.close();
+      // Drain anything agy still writes so it cannot block on a full pipe.
+      proc.stdout.resume();
       const code = await exit;
       if (signal?.aborted) throw new Error("Antigravity CLI session aborted");
       if (failure || code !== 0 || result?.status !== "SUCCESS") {

@@ -2,7 +2,7 @@ import type { SharedTranslationKey } from "obsidian-llm-hub-common/i18n";
 
 // English translations (base language)
 export const en = {
-  "chat.agyGroundedHistoryOmitted": "Only the current message will be sent because this chat has automatic saving disabled and the CLI keeps its own transcripts.",
+  "chat.agyGroundedHistoryOmitted": "The earlier conversation is not sent because this chat has automatic saving disabled and the CLI keeps its own transcripts.",
   "input.claudeUnsupportedAttachments": "Claude CLI supports images, PDFs and text files. Remove {{names}} or choose a model that supports the file type.",
   "input.historyLimit": "Past messages to resend (0-99)",
   "input.skillsAndMcp": "Skills & MCP",
