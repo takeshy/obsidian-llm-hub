@@ -91,7 +91,6 @@ import {
 } from "src/vault/notes";
 import MessageList from "./MessageList";
 import InputArea, { type InputAreaHandle } from "./InputArea";
-import CliTerminalPanel, { isTerminalProvider } from "./CliTerminalPanel";
 import {
 	isEncryptedFile,
 } from "obsidian-llm-hub-common/core";
@@ -402,9 +401,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		path: plugin.settings.cliConfig?.codexCliPath,
 		reasoningEffort: plugin.settings.cliConfig?.codexCliReasoningEffort,
 	});
-	const previousNonTerminalModelRef = useRef<ModelType | null>(
-		isTerminalProvider(initialModel) ? null : initialModel
-	);
 	const [vaultFiles, setVaultFiles] = useState<string[]>([]);
 	const [currentDashboard, setCurrentDashboard] = useState<TFile | null>(null);
 	// The file open in the editor and the skill that fits it. The skill is only
@@ -476,7 +472,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const isAntigravityCliMode = !Platform.isMobile && currentModel === "antigravity-cli";
 	const isClaudeCliMode = !Platform.isMobile && currentModel === "claude-cli";
 	const isCodexCliMode = !Platform.isMobile && currentModel === "codex-cli";
-	const isNativeCliTerminalMode = isTerminalProvider(currentModel);
 	const isLocalLlmMode = !Platform.isMobile && isLocalLlmModel(currentModel);
 	const isApiProviderMode = !Platform.isMobile && isApiProviderModel(currentModel);
 	// Local LLMs with an OpenAI-compatible framework + a tools-capable model
@@ -562,20 +557,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			}));
 		}),
 	];
-
-	useEffect(() => {
-		if (!isTerminalProvider(currentModel)) {
-			previousNonTerminalModelRef.current = currentModel;
-		}
-	}, [currentModel]);
-
-	const handleBackToChat = () => {
-		const fallbackModel = availableModels.find(model => !isTerminalProvider(model.name))?.name;
-		const targetModel = previousNonTerminalModelRef.current ?? fallbackModel;
-		if (targetModel) {
-			handleModelChange(targetModel);
-		}
-	};
 
 	useImperativeHandle(ref, () => ({
 		getActiveChat: () => activeChat,
@@ -1532,10 +1513,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 			run: async (turn, { isClaudeCli, isCodexCli, resolvedContent }) => {
 				const { isActive, abortController, userMessage } = turn;
-				let routedSession: PersistentCliSession | undefined;
+				let turnSession: PersistentCliSession | undefined;
 				let routedBridge: CodexVaultMcpBridge | undefined;
 				let codexMutationTracking: ReturnType<typeof createConfirmingToolExecutor> | null = null;
 				let fullContent = "";
+				let streamedContent = "";
 				let localRagSources: string[] = [];
 
 				try {
@@ -1711,10 +1693,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Determine current provider name
 					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
 
-					// Get or create persistent CLI session
+					// Claude print chat replays the selected history and current system prompt on each turn.
+					const freshSession = isClaudeCli || capabilities.routed;
 					const existingSession = persistentCliRef.current;
 					let session: PersistentCliSession;
-					if (!capabilities.routed && existingSession?.isAlive && existingSession.provider === currentProvider) {
+					if (!freshSession && existingSession?.isAlive && existingSession.provider === currentProvider) {
 						// Reuse existing persistent session
 						session = existingSession;
 					} else {
@@ -1722,7 +1705,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						// the chat history with the capabilities selected for this message.
 						existingSession?.terminate();
 						// Create new persistent session, passing stored session ID for CLI resume.
-						const storedSessionId = !capabilities.routed && cliSession?.provider === currentProvider
+						const storedSessionId = !freshSession && cliSession?.provider === currentProvider
 							? cliSession.sessionId
 							: undefined;
 						const customCliPath = currentProvider === "antigravity-cli"
@@ -1738,7 +1721,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							cliConfig.codexCliReasoningEffort
 						);
 						session.start();
-						if (capabilities.routed) routedSession = session;
+						if (freshSession) turnSession = session;
 						persistentCliRef.current = session;
 					}
 
@@ -1771,7 +1754,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							switch (chunk.type) {
 								case "text":
 									iterationContent += chunk.content || "";
-									if (isActive()) setStreamingContent(fullContent + streamSep + iterationContent);
+									streamedContent = fullContent + streamSep + iterationContent;
+									if (isActive()) setStreamingContent(streamedContent);
 									break;
 
 								case "session_id":
@@ -1788,7 +1772,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							}
 						}
 
-						if (stopped) break;
+						if (stopped) { fullContent = streamedContent; break; }
 
 						// Execute any skill markers in this iteration's output
 						const markerResult = !isCodexCli && cliLoadedSkills.length > 0
@@ -1859,8 +1843,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					};
 				} catch (error) {
 					if (abortController.signal.aborted) {
-						const stoppedContent = fullContent
-							? `${fullContent}\n\n${t("chat.generationStopped")}`
+						const stoppedContent = streamedContent
+							? `${streamedContent}\n\n${t("chat.generationStopped")}`
 							: "";
 						const assistantMessage: Message = {
 							role: "assistant",
@@ -1884,9 +1868,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Anything else is a failure: the envelope words it and saves it.
 					throw error;
 				} finally {
-					routedSession?.terminate();
+					turnSession?.terminate();
 					await routedBridge?.stop();
-					if (routedSession && persistentCliRef.current === routedSession) persistentCliRef.current = null;
+					if (turnSession && persistentCliRef.current === turnSession) persistentCliRef.current = null;
 				}
 			},
 		});
@@ -3646,145 +3630,132 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 			{isConfigReady ? (
 				<>
-					{isNativeCliTerminalMode && <div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
-						<CliTerminalPanel
-							plugin={plugin}
-							provider="claude-cli"
-							availableModels={availableModels}
-							onModelChange={handleModelChange}
-							onBackToChat={handleBackToChat}
-						/>
-					</div>}
-					{(!isNativeCliTerminalMode || liveCall?.started) && (
-						<>
-							<MessageList
-								ref={messagesContainerRef}
-								messages={messages}
-								streamingContent={streamingContent}
-								streamingThinking={streamingThinking}
-								isLoading={isLoading}
-								onApplyEdit={liveCall ? undefined : handleApplyEdit}
-							onDiscardEdit={liveCall ? undefined : handleDiscardEdit}
-							app={plugin.app}
-							localLlmConfigs={plugin.settings.localLlmConfigs}
-							skillsFolder={plugin.settings.skillsFolder}
-							currentDashboard={currentDashboard ? {
-								basename: currentDashboard.basename,
-								path: currentDashboard.path,
-							} : null}
-							onOpenDashboard={currentDashboard ? handleOpenDashboard : undefined}
-							onCreateDashboard={handleCreateDashboard}
-							onAskLlmHubHelp={handleAskLlmHubHelp}
-							fileSkill={editorFileSkill}
-							onForkFromMessage={forkFromMessage}
-						/>
+					<MessageList
+						ref={messagesContainerRef}
+						messages={messages}
+						streamingContent={streamingContent}
+						streamingThinking={streamingThinking}
+						isLoading={isLoading}
+						onApplyEdit={liveCall ? undefined : handleApplyEdit}
+					onDiscardEdit={liveCall ? undefined : handleDiscardEdit}
+					app={plugin.app}
+					localLlmConfigs={plugin.settings.localLlmConfigs}
+					skillsFolder={plugin.settings.skillsFolder}
+					currentDashboard={currentDashboard ? {
+						basename: currentDashboard.basename,
+						path: currentDashboard.path,
+					} : null}
+					onOpenDashboard={currentDashboard ? handleOpenDashboard : undefined}
+					onCreateDashboard={handleCreateDashboard}
+					onAskLlmHubHelp={handleAskLlmHubHelp}
+					fileSkill={editorFileSkill}
+					onForkFromMessage={forkFromMessage}
+				/>
 
-							<div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
-							<InputArea
-								ref={inputAreaRef}
-								onSend={(content, attachments, skillPath) => {
-									void sendMessage(content, attachments, skillPath);
-								}}
-								onStop={stopMessage}
-								isLoading={isLoading}
-								model={currentModel}
-								onModelChange={handleModelChange}
-								availableModels={availableModels}
-								codexModels={codexModels}
-								codexModel={cliConfig.codexCliModel}
-								codexReasoningEffort={cliConfig.codexCliReasoningEffort || "low"}
-								onCodexConfigChange={handleCodexConfigChange}
-								reasoningEffort={selectedReasoningEffort}
-								reasoningEffortOptions={reasoningEffortOptions}
-								onReasoningEffortChange={(effort) => {
-									setReasoningEffortByModel(previous => {
-										const next = { ...previous };
-										if (effort === "default") delete next[currentModel];
-										else next[currentModel] = effort;
-										plugin.workspaceState.reasoningEffortByModel = next;
-										void plugin.saveWorkspaceState();
-										return next;
-									});
-								}}
-								allowWebSearch={allowWebSearch}
-								webSearchEnabled={webSearchEnabled}
-								ragEnabled={allowRag}
-								ragSettings={allowRag ? ragSettingNames : []}
-								selectedRagSetting={selectedRagSetting}
-								ragTopK={ragTopK}
-								ragJevEnabled={ragJevEnabled}
-								ragSearchUntilFound={selectedRagConfig?.searchUntilFound ?? false}
-								onRagSearchUntilFoundChange={(searchUntilFound) => {
-									if (!selectedRagSetting) return;
-									void plugin.updateRagSetting(selectedRagSetting, { searchUntilFound }).catch((error: unknown) => {
-										new Notice(formatError(error));
-									});
-									refreshRagConfig(revision => revision + 1);
-								}}
-								onRagTopKChange={(topK) => {
-									if (!selectedRagSetting) return;
-									void plugin.updateRagSetting(selectedRagSetting, { topK }).catch((error: unknown) => {
-										new Notice(formatError(error));
-									});
-									refreshRagConfig(revision => revision + 1);
-								}}
-								onSearchSelectionChange={handleSearchSelectionChange}
-								vaultToolMode={vaultToolMode}
-								onVaultToolModeChange={handleVaultToolModeChange}
-								vaultToolModeOnlyNone={isVaultToolRestrictedCliMode}
-								maxPreviousMessages={maxPreviousMessages}
-								onMaxPreviousMessagesChange={(count) => {
-									setMaxPreviousMessages(count);
-									plugin.workspaceState.maxPreviousMessages = count;
-									void plugin.saveWorkspaceState();
-								}}
-								inputHistory={sentPromptHistory}
-								onInputHistoryAdd={(prompt) => {
-									if (getChatSession().autoSaveDisabledByGrounding) return;
-									setSentPromptHistory(previous => {
-										const next = [...previous, prompt].slice(-100);
-										plugin.workspaceState.sentPromptHistory = next;
-										void plugin.saveWorkspaceState();
-										return next;
-									});
-								}}
-								voiceChatSettings={voiceChatSettings}
-								voiceConversation={voiceConversation}
-								onAutoReadAloudChange={handleAutoReadAloudChange}
-								onReadAloudRateChange={handleReadAloudRateChange}
-								autoToolSelection={getRagDecisionConfig(plugin.settings) ? {
-									enabled: plugin.settings.chatRoutingEnabled,
-									onChange: enabled => {
-										plugin.settings.chatRoutingEnabled = enabled;
-										void plugin.saveSettings();
-									},
-								} : undefined}
-								mcpServers={mcpServers}
-								onMcpServerToggle={handleMcpServerToggle}
-								slashCommands={plugin.settings.slashCommands}
-								onSlashCommand={handleSlashCommand}
-								availableSkills={availableSkills}
-								activeSkillPaths={activeSkillPaths}
-								onToggleSkill={(folderPath) => {
-									setActiveSkillPaths(prev =>
-										prev.includes(folderPath)
-											? prev.filter(p => p !== folderPath)
-											: [...prev, folderPath]
-									);
-								}}
-								okfBundles={okfBundles}
-								activeOkfBundleIds={activeOkfBundleIds}
-								onToggleOkfBundle={handleToggleOkfBundle}
-								onCompact={() => { void handleCompact(); }}
-								messageCount={messages.length}
-								isCompacting={isCompacting}
-								vaultFiles={vaultFiles}
-								hasSelection={hasSelection}
-								app={plugin.app}
-							/>
-							</div>
-						</>
-					)}
+					<div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
+					<InputArea
+						ref={inputAreaRef}
+						onSend={(content, attachments, skillPath) => {
+							void sendMessage(content, attachments, skillPath);
+						}}
+						onStop={stopMessage}
+						isLoading={isLoading}
+						model={currentModel}
+						onModelChange={handleModelChange}
+						availableModels={availableModels}
+						codexModels={codexModels}
+						codexModel={cliConfig.codexCliModel}
+						codexReasoningEffort={cliConfig.codexCliReasoningEffort || "low"}
+						onCodexConfigChange={handleCodexConfigChange}
+						reasoningEffort={selectedReasoningEffort}
+						reasoningEffortOptions={reasoningEffortOptions}
+						onReasoningEffortChange={(effort) => {
+							setReasoningEffortByModel(previous => {
+								const next = { ...previous };
+								if (effort === "default") delete next[currentModel];
+								else next[currentModel] = effort;
+								plugin.workspaceState.reasoningEffortByModel = next;
+								void plugin.saveWorkspaceState();
+								return next;
+							});
+						}}
+						allowWebSearch={allowWebSearch}
+						webSearchEnabled={webSearchEnabled}
+						ragEnabled={allowRag}
+						ragSettings={allowRag ? ragSettingNames : []}
+						selectedRagSetting={selectedRagSetting}
+						ragTopK={ragTopK}
+						ragJevEnabled={ragJevEnabled}
+						ragSearchUntilFound={selectedRagConfig?.searchUntilFound ?? false}
+						onRagSearchUntilFoundChange={(searchUntilFound) => {
+							if (!selectedRagSetting) return;
+							void plugin.updateRagSetting(selectedRagSetting, { searchUntilFound }).catch((error: unknown) => {
+								new Notice(formatError(error));
+							});
+							refreshRagConfig(revision => revision + 1);
+						}}
+						onRagTopKChange={(topK) => {
+							if (!selectedRagSetting) return;
+							void plugin.updateRagSetting(selectedRagSetting, { topK }).catch((error: unknown) => {
+								new Notice(formatError(error));
+							});
+							refreshRagConfig(revision => revision + 1);
+						}}
+						onSearchSelectionChange={handleSearchSelectionChange}
+						vaultToolMode={vaultToolMode}
+						onVaultToolModeChange={handleVaultToolModeChange}
+						vaultToolModeOnlyNone={isVaultToolRestrictedCliMode}
+						maxPreviousMessages={maxPreviousMessages}
+						onMaxPreviousMessagesChange={(count) => {
+							setMaxPreviousMessages(count);
+							plugin.workspaceState.maxPreviousMessages = count;
+							void plugin.saveWorkspaceState();
+						}}
+						inputHistory={sentPromptHistory}
+						onInputHistoryAdd={(prompt) => {
+							if (getChatSession().autoSaveDisabledByGrounding) return;
+							setSentPromptHistory(previous => {
+								const next = [...previous, prompt].slice(-100);
+								plugin.workspaceState.sentPromptHistory = next;
+								void plugin.saveWorkspaceState();
+								return next;
+							});
+						}}
+						voiceChatSettings={voiceChatSettings}
+						voiceConversation={voiceConversation}
+						onAutoReadAloudChange={handleAutoReadAloudChange}
+						onReadAloudRateChange={handleReadAloudRateChange}
+						autoToolSelection={getRagDecisionConfig(plugin.settings) ? {
+							enabled: plugin.settings.chatRoutingEnabled,
+							onChange: enabled => {
+								plugin.settings.chatRoutingEnabled = enabled;
+								void plugin.saveSettings();
+							},
+						} : undefined}
+						mcpServers={mcpServers}
+						onMcpServerToggle={handleMcpServerToggle}
+						slashCommands={plugin.settings.slashCommands}
+						onSlashCommand={handleSlashCommand}
+						availableSkills={availableSkills}
+						activeSkillPaths={activeSkillPaths}
+						onToggleSkill={(folderPath) => {
+							setActiveSkillPaths(prev =>
+								prev.includes(folderPath)
+									? prev.filter(p => p !== folderPath)
+									: [...prev, folderPath]
+							);
+						}}
+						okfBundles={okfBundles}
+						activeOkfBundleIds={activeOkfBundleIds}
+						onToggleOkfBundle={handleToggleOkfBundle}
+						onCompact={() => { void handleCompact(); }}
+						messageCount={messages.length}
+						isCompacting={isCompacting}
+						vaultFiles={vaultFiles}
+						hasSelection={hasSelection}
+						app={plugin.app}
+					/>
+					</div>
 				</>
 			) : getLiveProviders(plugin.settings.apiProviders).length > 0 ? (
 				<>

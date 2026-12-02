@@ -582,8 +582,10 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     }
   };
 
+  const attachmentKinds = model === "claude-cli" ? ["image", "pdf", "text"] as const : undefined;
+
   const processFile = async (file: File): Promise<Attachment | null> => {
-    const result = await fileToAttachment(file);
+    const result = await fileToAttachment(file, attachmentKinds);
     if (isAttachmentRejection(result)) {
       if (result.reason === "too-large") new Notice(t("input.fileTooLarge", { name: file.name }));
       return null;
@@ -596,7 +598,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   };
 
   const getAllAcceptedTypes = () => {
-    return acceptedAttachmentTypes();
+    return acceptedAttachmentTypes(attachmentKinds);
   };
 
   return (

@@ -385,7 +385,11 @@ export function resolveClaudeCommand(args: string[], customPath?: string): Resol
     if (scriptPath) {
       return { command: "node", args: [scriptPath, ...args], shell: false };
     }
-    // 2. Standalone Claude installer
+    // Native Claude Code installer and the older standalone install location.
+    if (process.env.USERPROFILE) {
+      const nativePath = `${process.env.USERPROFILE}\\.local\\bin\\claude.exe`;
+      if (fileExistsSync(nativePath)) return { command: nativePath, args, shell: false };
+    }
     const localAppdata = process.env?.LOCALAPPDATA;
     if (localAppdata) {
       const exePath = `${localAppdata}\\Programs\\claude\\claude.exe`;
@@ -1213,6 +1217,37 @@ export class CodexCliProvider extends BaseCliProvider {
   }
 }
 
+/** Claude's stream-json user message accepts text, images and PDF documents. */
+function claudePrintContent(messages: Message[], userText: string, prefix: string) {
+  if (!messages.some(message => message.attachments?.length)) {
+    const prompt = messages.length > 1 ? formatHistoryAsPrompt(messages, "") : userText;
+    return prefix ? `System: ${prefix}\n\n${prompt}` : prompt;
+  }
+  const blocks: Array<
+    { type: "text"; text: string } |
+    { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } }
+  > = [];
+  if (prefix) blocks.push({ type: "text", text: `System: ${prefix}` });
+  for (const message of messages) {
+    const text = messages.length > 1 ? `${message.role}: ${message.content}` : userText;
+    if (text) blocks.push({ type: "text", text });
+    for (const file of message.attachments ?? []) {
+      if (file.data && (file.type === "image" || file.type === "pdf")) {
+        blocks.push({ type: "text", text: file.name }, {
+          type: file.type === "image" ? "image" : "document",
+          source: { type: "base64", media_type: file.mimeType, data: file.data },
+        });
+      } else if (file.type === "text" && file.data) {
+        const bytes = Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
+        blocks.push({ type: "text", text: `${file.name}\n${new TextDecoder().decode(bytes)}` });
+      } else {
+        blocks.push({ type: "text", text: `Attachment unavailable: ${file.name} (${file.type})` });
+      }
+    }
+  }
+  return blocks;
+}
+
 /**
  * Persistent CLI session that maintains session state across messages.
  *
@@ -1233,7 +1268,8 @@ export class PersistentCliSession {
   private workingDirectory: string;
   private customPath?: string;
   private _isAlive = false;
-  private systemPrompt: string | null = null;
+  private streamedBlockText = "";
+  private exitError = "";
 
   // Async I/O for persistent mode (Claude CLI)
   private stdoutBuffer = "";
@@ -1273,51 +1309,56 @@ export class PersistentCliSession {
    * Spawn the persistent Claude CLI process with stream-json input/output.
    * Called lazily on first sendMessage so that systemPrompt is available.
    */
-  private spawnPersistentClaude(systemPrompt: string): void {
+  private spawnPersistentClaude(systemPrompt: string): string {
     const { spawn } = getChildProcess();
     const cliArgs = [
       "-p",
       "--input-format", "stream-json",
       "--output-format", "stream-json",
-      "--verbose",
+      "--verbose", "--include-partial-messages",
+      "--tools", "Read,Glob,Grep", "--strict-mcp-config",
     ];
-    if (systemPrompt) {
-      cliArgs.push("--system-prompt", systemPrompt);
-    }
-    if (this.sessionId) {
-      cliArgs.push("--resume", this.sessionId);
-    }
     const { command, args, shell } = resolveClaudeCommand(cliArgs, this.customPath);
+    if (this.sessionId) {
+      if (shell && !/^[a-zA-Z0-9-]+$/.test(this.sessionId)) throw new Error("Invalid Claude session ID");
+      args.push("--resume", this.sessionId);
+    }
+    // Windows wrappers invoke cmd.exe. Keep free-form text off its command line.
+    // Large RAG contexts can also exceed the OS argument limit on direct launches.
+    const promptViaStdin = shell || new TextEncoder().encode(systemPrompt).length > 16_000;
+    if (systemPrompt && !promptViaStdin) args.push("--system-prompt", systemPrompt);
 
     this.closed = false;
     this.stdoutBuffer = "";
     this.chunkQueue = [];
     this.chunkWaiter = null;
-    this.systemPrompt = systemPrompt;
+    this.exitError = "";
 
-    this.proc = spawn(command, args, {
+    const proc = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
       shell,
       cwd: this.workingDirectory,
-      env: typeof process !== "undefined" ? process.env : undefined,
+      env: buildCliEnvironment(),
     });
-
-    this.proc.on("close", () => {
+    this.proc = proc;
+    let stderr = "";
+    proc.stderr.setEncoding("utf8");
+    proc.stderr.on("data", (data: string) => { stderr = (stderr + data).slice(-4096); });
+    const close = (reason: string) => {
+      if (this.proc !== proc || this.closed) return;
+      if (this.stdoutBuffer.trim()) this.onStdoutData("\n");
+      this.exitError = reason;
       this.closed = true;
       this.resolveWaiter(null);
+    };
+    proc.on("close", (code) => close(stderr.trim() || `Claude CLI exited with code ${code}`));
+    proc.on("error", err => close(err.message));
+    proc.stdin.on("error", err => close(err.message));
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (data: string) => {
+      if (this.proc === proc) this.onStdoutData(data);
     });
-
-    this.proc.on("error", () => {
-      this.closed = true;
-      this.resolveWaiter(null);
-    });
-
-    if (this.proc.stdout) {
-      this.proc.stdout.setEncoding("utf8");
-      this.proc.stdout.on("data", (data: string) => {
-        this.onStdoutData(data);
-      });
-    }
+    return promptViaStdin ? systemPrompt : "";
   }
 
   /** Whether this session uses a persistent Claude CLI process */
@@ -1345,7 +1386,7 @@ export class PersistentCliSession {
 
   private handleJsonMessage(parsed: Record<string, unknown>): void {
     // Capture session_id from system init or result
-    if (typeof parsed.session_id === "string" && parsed.session_id) {
+    if (typeof parsed.session_id === "string" && parsed.session_id && parsed.session_id !== this.sessionId) {
       this.sessionId = parsed.session_id;
       this.pushChunk({ type: "session_id", sessionId: parsed.session_id });
     } else if (parsed.type === "result") {
@@ -1357,19 +1398,28 @@ export class PersistentCliSession {
       }
     }
 
-    if (parsed.type === "assistant") {
+    if (parsed.type === "stream_event") {
+      const event = parsed.event as Record<string, unknown> | undefined;
+      if (event?.type === "content_block_start") this.streamedBlockText = "";
+      if (event?.type === "content_block_delta") {
+        const delta = event.delta as Record<string, unknown> | undefined;
+        if (delta?.type === "text_delta" && typeof delta.text === "string") {
+          this.streamedBlockText += delta.text;
+          this.pushChunk({ type: "text", content: delta.text });
+        }
+      }
+    } else if (parsed.type === "assistant") {
       const message = parsed.message as Record<string, unknown> | undefined;
       if (message && Array.isArray(message.content)) {
         for (const block of message.content as Array<Record<string, unknown>>) {
           if (block.type === "text" && typeof block.text === "string") {
-            this.pushChunk({ type: "text", content: block.text });
+            // The CLI repeats each completed block after any incremental deltas.
+            const text = block.text.startsWith(this.streamedBlockText)
+              ? block.text.slice(this.streamedBlockText.length) : block.text;
+            this.streamedBlockText = "";
+            if (text) this.pushChunk({ type: "text", content: text });
           }
         }
-      }
-    } else if (parsed.type === "content_block_delta") {
-      const delta = parsed.delta as Record<string, unknown> | undefined;
-      if (delta?.type === "text_delta" && typeof delta.text === "string") {
-        this.pushChunk({ type: "text", content: delta.text });
       }
     } else if (parsed.type === "error") {
       const error = parsed.error as Record<string, unknown> | undefined;
@@ -1378,6 +1428,12 @@ export class PersistentCliSession {
         : (typeof parsed.message === "string" ? parsed.message : "Unknown error");
       this.pushChunk({ type: "error", error: errorMsg });
     } else if (parsed.type === "result") {
+      if (parsed.is_error || (typeof parsed.subtype === "string" && parsed.subtype !== "success")) {
+        const error = Array.isArray(parsed.errors) ? parsed.errors.filter(e => typeof e === "string").join("\n") : "";
+        const detail = typeof parsed.result === "string" ? parsed.result : undefined;
+        const subtype = typeof parsed.subtype === "string" ? parsed.subtype : undefined;
+        this.pushChunk({ type: "error", error: error || detail || subtype || "Claude CLI failed" });
+      }
       // End of turn — signal done but don't close (process stays alive)
       this.pushChunk({ type: "done" });
     }
@@ -1434,11 +1490,8 @@ export class PersistentCliSession {
     }
 
     if (this.isPersistentClaude) {
-      // A fresh process has no native conversation to resume (for example,
-      // when chat routing supplies a different system prompt for each turn).
-      const prompt = !this.proc && !this.sessionId && allMessages.length > 1
-        ? formatHistoryAsPrompt(allMessages, "") : userMessage;
-      yield* this.sendViaPersistentClaude(prompt, systemPrompt, signal);
+      const replay = (!this.proc || this.closed) && !this.sessionId;
+      yield* this.sendViaPersistentClaude(userMessage, replay ? allMessages : allMessages.slice(-1), systemPrompt, signal);
     } else {
       yield* this.sendViaNewProcess(allMessages, systemPrompt, signal);
     }
@@ -1450,13 +1503,16 @@ export class PersistentCliSession {
    */
   private async *sendViaPersistentClaude(
     userMessage: string,
+    messages: Message[],
     systemPrompt: string,
     signal?: AbortSignal
   ): AsyncGenerator<StreamChunk> {
+    if (signal?.aborted) throw new Error("CLI session aborted");
+    let prefix = "";
     // Spawn process on first message, or restart if it died
     if (!this.proc || this.closed) {
       this.killProcess();
-      this.spawnPersistentClaude(systemPrompt);
+      prefix = this.spawnPersistentClaude(systemPrompt);
     }
 
     if (!this.proc?.stdin) {
@@ -1469,40 +1525,22 @@ export class PersistentCliSession {
     // Write user message as stream-json input
     const inputMsg = JSON.stringify({
       type: "user",
-      message: { role: "user", content: userMessage },
+      message: { role: "user", content: claudePrintContent(messages, userMessage, prefix) },
     });
-    this.proc.stdin.write(inputMsg + "\n");
-
-    // Create a single abort promise (resolves once, reusable across iterations)
-    const abortPromise = signal
-      ? new Promise<null>((resolve) => {
-          if (signal.aborted) { resolve(null); return; }
-          signal.addEventListener("abort", () => resolve(null), { once: true });
-        })
-      : null;
-
-    // Read response chunks until "done" (end of turn) or process dies
-    while (true) {
-      if (signal?.aborted) {
-        this.killProcess();
-        throw new Error("CLI session aborted");
+    this.streamedBlockText = "";
+    const abort = () => this.killProcess();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      this.proc.stdin.write(inputMsg + "\n");
+      while (true) {
+        const chunk = await this.nextChunk();
+        if (signal?.aborted) throw new Error("CLI session aborted");
+        if (!chunk) throw new Error(this.exitError || "Claude CLI process terminated unexpectedly");
+        yield chunk;
+        if (chunk.type === "done") break;
       }
-
-      const chunk = await (abortPromise
-        ? Promise.race([this.nextChunk(), abortPromise])
-        : this.nextChunk());
-
-      if (chunk === null) {
-        // Process died or aborted
-        if (signal?.aborted) {
-          throw new Error("CLI session aborted");
-        }
-        // Unexpected death — let caller handle as error
-        throw new Error("Claude CLI process terminated unexpectedly");
-      }
-
-      yield chunk;
-      if (chunk.type === "done") break;
+    } finally {
+      signal?.removeEventListener("abort", abort);
     }
   }
 
@@ -1564,7 +1602,6 @@ export class PersistentCliSession {
     this._isAlive = false;
     this.sessionId = null;
     this.stdoutBuffer = "";
-    this.systemPrompt = null;
   }
 }
 

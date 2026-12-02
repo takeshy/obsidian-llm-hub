@@ -779,6 +779,7 @@ Windows では[公式ドキュメント](https://opencode.ai/docs/ja/windows-wsl
 1. [Claude Code](https://github.com/anthropics/claude-code) をインストール: `npm install -g @anthropic-ai/claude-code`
 2. `claude` で認証
 3. Claude CLI セクションで「Verify」をクリック
+4. チャットのモデル一覧で **Claude CLI** を選ぶと、いつもの入力欄から `claude -p` でメッセージを送信でき、返信も同じチャットに表示されます。
 
 **Codex CLI:**
 
@@ -788,7 +789,7 @@ Windows では[公式ドキュメント](https://opencode.ai/docs/ja/windows-wsl
 
 **CLI の制限:** Vault ツール非対応、Web 検索なし、デスクトップ版のみ
 
-**TTY ターミナル:** コマンドパレットから「LLM Hub: Open CLI terminal」を実行すると、Obsidian 内に CLI ターミナルビューを開けます。このビューは `node-pty` と `@xterm/xterm` が利用可能なデスクトップ環境で、Vault ルートを作業ディレクトリにして Antigravity / Claude / Codex の完全な TTY セッションを起動します。
+**対話型ターミナル:** コマンドパレットの **LLM Hub: Open CLI terminal** から、Vault フォルダを作業ディレクトリにして Claude Code を別に起動できます。
 
 > [!NOTE]
 > **CLI のみの利用:** API キーなしで CLI モードを使用できます。CLI ツールをインストールして Verify するだけです。

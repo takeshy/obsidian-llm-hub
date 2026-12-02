@@ -7,21 +7,14 @@ import type { LlmHubPlugin } from "src/plugin";
 import {
   DEFAULT_CLI_CONFIG,
   type ChatProvider,
-  type ModelType,
 } from "src/types";
 import { resolveClaudeCommand } from "src/core/cliProvider";
 import { formatError } from "obsidian-llm-hub-common/core";
 
 type NodePtyModule = typeof import("node-pty");
-export type TerminalProvider = Extract<ChatProvider, "claude-cli">;
+type TerminalProvider = Extract<ChatProvider, "claude-cli">;
 
 declare const require: ((moduleId: string) => unknown) | undefined;
-
-type ModelOption = {
-  name: ModelType;
-  displayName: string;
-  description?: string;
-};
 
 const PROVIDER_LABELS: Record<TerminalProvider, string> = {
   "claude-cli": "Claude CLI",
@@ -91,10 +84,6 @@ function getPluginDirectory(plugin: LlmHubPlugin): string | undefined {
   return candidateDirs.find((dir) => fs.existsSync(`${dir}/package.json`)) || candidateDirs.find((dir) => fs.existsSync(dir));
 }
 
-export function isTerminalProvider(model: ModelType): model is TerminalProvider {
-  return model === "claude-cli";
-}
-
 function getFirstVerifiedProvider(plugin: LlmHubPlugin): TerminalProvider | null {
   const config = plugin.settings.cliConfig || DEFAULT_CLI_CONFIG;
   if (config.claudeCliVerified) return "claude-cli";
@@ -111,19 +100,11 @@ function asPtyCommand(command: string, args: string[], useShell: boolean): { com
 
 export interface CliTerminalPanelProps {
   plugin: LlmHubPlugin;
-  provider?: TerminalProvider;
-  availableModels?: ModelOption[];
-  onModelChange?: (model: ModelType) => void;
-  onBackToChat?: () => void;
   showProviderButtons?: boolean;
 }
 
 export default function CliTerminalPanel({
   plugin,
-  provider,
-  availableModels,
-  onModelChange,
-  onBackToChat,
   showProviderButtons = false,
 }: CliTerminalPanelProps) {
   const terminalHostRef = useRef<HTMLDivElement | null>(null);
@@ -132,19 +113,13 @@ export default function CliTerminalPanel({
   const fitAddonRef = useRef<FitAddon | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [activeProvider, setActiveProvider] = useState<TerminalProvider | null>(
-    provider ?? getFirstVerifiedProvider(plugin)
+    getFirstVerifiedProvider(plugin)
   );
   const [status, setStatus] = useState("Select Claude CLI to start a TTY session in the vault root.");
   const [terminalRuntimeMissing, setTerminalRuntimeMissing] = useState(false);
   const [installingRuntime, setInstallingRuntime] = useState(false);
   const [installAttempt, setInstallAttempt] = useState(0);
   const isWindowsRuntime = typeof process !== "undefined" && process.platform === "win32";
-
-  useEffect(() => {
-    if (provider && provider !== activeProvider) {
-      setActiveProvider(provider);
-    }
-  }, [provider, activeProvider]);
 
   useEffect(() => {
     if (!activeProvider || !terminalHostRef.current) return;
@@ -377,19 +352,6 @@ export default function CliTerminalPanel({
       <div className="llm-hub-cli-terminal-toolbar">
         <span className="llm-hub-cli-terminal-status">{status}</span>
         <div className="llm-hub-cli-terminal-buttons">
-          {availableModels && onModelChange && (
-            <select
-              className="llm-hub-cli-terminal-model-select"
-              value={provider ?? activeProvider ?? ""}
-              onChange={(e) => onModelChange(e.target.value as ModelType)}
-            >
-              {availableModels.map((model) => (
-                <option key={model.name} value={model.name}>
-                  {model.displayName}
-                </option>
-              ))}
-            </select>
-          )}
           {showProviderButtons && (Object.keys(PROVIDER_LABELS) as TerminalProvider[]).map((candidate) => (
             <button
               key={candidate}
@@ -399,9 +361,6 @@ export default function CliTerminalPanel({
               {PROVIDER_LABELS[candidate]}
             </button>
           ))}
-          {onBackToChat && (
-            <button onClick={onBackToChat}>Back to chat</button>
-          )}
           {isWindowsRuntime ? (
             <button className="mod-cta" onClick={launchExternalTerminal}>Open external terminal</button>
           ) : terminalRuntimeMissing ? (

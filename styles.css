@@ -3486,11 +3486,6 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   flex-wrap: wrap;
 }
 
-.llm-hub-cli-terminal-model-select {
-  max-width: 240px;
-  min-width: 160px;
-}
-
 .llm-hub-cli-terminal-host {
   flex: 1;
   min-height: 0;
