@@ -354,8 +354,7 @@ export class HeadlessConversationRunner {
 
     return {
       content: fullResponse,
-      // Antigravity does not emit an ID; any truthy sentinel enables --continue.
-      sessionId: receivedSessionId || sessionId || (model === "antigravity-cli" ? "__continue__" : undefined),
+      sessionId: receivedSessionId || (model === "antigravity-cli" ? undefined : sessionId),
     };
   }
 

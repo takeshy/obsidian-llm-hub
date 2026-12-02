@@ -691,11 +691,60 @@ abstract class BaseCliProvider implements CliProviderInterface {
   ): AsyncGenerator<StreamChunk>;
 }
 
-/**
- * Antigravity CLI provider
- * Uses: agy --print "prompt"
- * Session resumption: agy --continue --print "prompt"
- */
+/** Budget measured in base64 bytes, independent of the current message. */
+const CLI_REPLAY_ATTACHMENT_BUDGET = 16 * 1024 * 1024;
+const AGY_CONVERSATION_ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+function formatAntigravityPrompt(messages: Message[], systemPrompt: string, resume: boolean, attachmentDirectory: () => string): string {
+  const fs = getNodeModule<typeof import("fs")>("fs");
+  const path = getNodeModule<typeof import("path")>("path");
+  let budget = CLI_REPLAY_ATTACHMENT_BUDGET;
+  const parts: string[] = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    const current = i === messages.length - 1;
+    const files = msg.attachments ?? [];
+    for (let j = files.length - 1; j >= 0; j--) {
+      const file = files[j];
+      // A resumed conversation already contains earlier inline text. Its temporary file paths have expired.
+      if (resume && !current && file.type === "text") continue;
+      if (!file.data) {
+        if (current) throw new Error(`Attachment unavailable: ${file.name}`);
+        parts.push(`Attachment unavailable: ${file.name}`);
+      } else if (!current && file.data.length > budget) {
+        parts.push(`Earlier attachment omitted (size limit): ${file.name}`);
+      } else {
+        if (!current) budget -= file.data.length;
+        const bytes = Buffer.from(file.data, "base64");
+        if (file.type === "text") {
+          parts.push(`${file.name}\n${bytes.toString("utf8")}`);
+        } else {
+          const extension = path.extname(file.name);
+          const filePath = path.join(attachmentDirectory(), `${i}-${j}${/^\.[a-z\d]{1,12}$/i.test(extension) ? extension : ""}`);
+          fs.writeFileSync(filePath, bytes, { mode: 0o600 });
+          parts.push(`Read the attached file ${JSON.stringify(file.name)} (${file.mimeType}) at ${JSON.stringify(filePath)}.`);
+        }
+      }
+    }
+    if (!resume || current) parts.push(`${msg.role === "user" ? "User" : "Assistant"}: ${msg.content}`);
+  }
+  if (!resume && systemPrompt) parts.push(`System: ${systemPrompt}`);
+  return parts.reverse().join("\n\n");
+}
+
+interface AntigravityResult {
+  status: string;
+  response?: string;
+  error?: string;
+  conversation_id?: string;
+}
+
+interface AntigravityEvent {
+  event: string;
+  result?: AntigravityResult;
+  step_update?: { step_type: string; text_delta?: string; step_index: number };
+}
+
 export class AntigravityCliProvider extends BaseCliProvider {
   name: ChatProvider = "antigravity-cli";
   displayName = "Antigravity CLI";
@@ -710,230 +759,109 @@ export class AntigravityCliProvider extends BaseCliProvider {
   }
 
   async *chatStream(
-    messages: Message[],
-    systemPrompt: string,
-    workingDirectory: string,
-    signal?: AbortSignal,
-    sessionId?: string
+    messages: Message[], systemPrompt: string, workingDirectory: string, signal?: AbortSignal, sessionId?: string,
   ): AsyncGenerator<StreamChunk> {
-    // Dynamically import child_process (not available on mobile)
-    const { spawn } = getChildProcess();
-
-    let cliArgs: string[];
-
-    if (sessionId) {
-      // Resume session — only send the latest user message
-      const lastMessage = messages[messages.length - 1];
-      const prompt = lastMessage?.role === "user" ? lastMessage.content : "";
-      cliArgs = ["--continue", "--print", prompt];
-    } else {
-      // First message — send full history with system prompt
-      const prompt = formatHistoryAsPrompt(messages, systemPrompt);
-      cliArgs = ["--print", prompt];
-    }
-
-    const { command, args, shell } = resolveAntigravityCommand(cliArgs, this.customPath);
-
-    if (isWindows()) {
-      yield* this.runWithFileOutput(command, args, shell, workingDirectory, signal);
-      return;
-    }
-
-    const proc = spawn(command, args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      shell,
-      cwd: workingDirectory,
-      env: typeof process !== "undefined" ? process.env : undefined,
-    });
-
-    // Antigravity print mode receives the prompt via argv, not stdin. Closing
-    // stdin prevents the child from waiting for additional input on some shells.
-    proc.stdin?.end();
-
-    // Handle abort
-    if (signal) {
-      signal.addEventListener("abort", () => {
-        proc.kill("SIGTERM");
-      });
-    }
-
-    yield* this.processOutput(proc);
-  }
-
-  private async *runWithFileOutput(
-    command: string,
-    args: string[],
-    shell: boolean,
-    workingDirectory: string,
-    signal?: AbortSignal
-  ): AsyncGenerator<StreamChunk> {
-    void shell;
-    const result = await this.runWithCmdRedirect(command, args, workingDirectory, signal);
-
-    if (signal?.aborted) {
-      throw new Error("Antigravity CLI session aborted");
-    }
-    if (result.error) {
-      yield { type: "error", error: result.error.message };
-    } else if (result.code !== 0) {
-      yield { type: "error", error: result.stderr.trim() || `Antigravity CLI exited with code ${result.code}` };
-    } else if (result.stdout) {
-      yield { type: "text", content: result.stdout };
-    } else {
-      const diagnostics = result.stderr.trim();
-      yield {
-        type: "error",
-        error: diagnostics
-          ? `Antigravity CLI returned no response. Diagnostics:\n${diagnostics}`
-          : "Antigravity CLI returned no response.",
-      };
-    }
-
-    yield { type: "done" };
-  }
-
-  private quoteCmdArg(value: string): string {
-    // cmd.exe parses redirection reliably for agy.exe, but its command string
-    // cannot safely contain raw newlines, quotes, or %ENV% patterns.
-    const normalized = value
-      .replace(/\r?\n/g, " ")
-      .replace(/%/g, "^%")
-      .replace(/"/g, '""');
-    return `"${normalized}"`;
-  }
-
-  private async runWithCmdRedirect(
-    command: string,
-    args: string[],
-    workingDirectory: string,
-    signal?: AbortSignal
-  ): Promise<{ code: number | null; stdout: string; stderr: string; error: Error | null }> {
-    const { spawn } = getChildProcess();
+    if (signal?.aborted) throw new Error("Antigravity CLI session aborted");
     const fs = getNodeModule<typeof import("fs")>("fs");
-    const os = getNodeModule<typeof import("os")>("os");
     const path = getNodeModule<typeof import("path")>("path");
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-cmd-"));
-    const answerPath = path.join(tmpDir, "answer.txt");
-    const wrapperPath = path.join(tmpDir, "run.cmd");
-    const promptPath = path.join(tmpDir, "prompt.txt");
-    const cmdArgs = [...args];
-    const promptIndex = cmdArgs.length - 1;
-    if (promptIndex >= 0 && cmdArgs[promptIndex]) {
-      fs.writeFileSync(promptPath, cmdArgs[promptIndex], "utf8");
-      cmdArgs[promptIndex] = [
-        "Read the full prompt from",
-        `@${promptPath}`,
-        "and answer the user's latest request.",
-        "For transport back to Obsidian, write only your final answer to this exact file path:",
-        answerPath,
-        "Do not summarize or describe the prompt file.",
-        "Do not write any other files.",
-      ].join(" ");
-    }
-    const agyCommandLine = [
-      this.quoteCmdArg(command),
-      ...cmdArgs.map(arg => this.quoteCmdArg(arg)),
-    ].join(" ");
-    fs.writeFileSync(wrapperPath, `@echo off\r\n${agyCommandLine}\r\nexit /b %ERRORLEVEL%\r\n`, "utf8");
-
-    let proc: ChildProcessType | null = null;
-    let spawnError: Error | null = null;
-    let wrapperStdout = "";
-    let wrapperStderr = "";
-    const procEnv = typeof process !== "undefined" ? { ...process.env } : undefined;
-    if (procEnv) {
-      delete procEnv.ELECTRON_RUN_AS_NODE;
-    }
-
-    proc = spawn("cmd.exe", ["/d", "/c", wrapperPath], {
-      stdio: ["ignore", "pipe", "pipe"],
-      shell: false,
-      windowsHide: true,
-      cwd: workingDirectory,
-      env: procEnv,
-    });
-    proc.stdout?.setEncoding("utf8");
-    proc.stderr?.setEncoding("utf8");
-    proc.stdout?.on("data", (data: string) => {
-      wrapperStdout += data;
-    });
-    proc.stderr?.on("data", (data: string) => {
-      wrapperStderr += data;
-    });
-
-    if (signal) {
-      signal.addEventListener("abort", () => {
-        proc?.kill("SIGTERM");
-      }, { once: true });
-    }
-
-    const code = await new Promise<number | null>((resolve) => {
-      proc?.on("close", (closeCode: number | null) => resolve(closeCode));
-      proc?.on("error", (err: Error) => {
-        spawnError = err;
-        resolve(null);
-      });
-    });
-
-    const stdout = fs.existsSync(answerPath) ? fs.readFileSync(answerPath, "utf8") : "";
-    const stderrParts = [
-      wrapperStderr,
-      wrapperStdout,
-    ].filter(Boolean);
-    const stderr = stderrParts.join("\n");
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only.
-    }
-    return { code, stdout, stderr, error: spawnError };
-  }
-
-  private async *processOutput(proc: ChildProcessType): AsyncGenerator<StreamChunk> {
-    let stderr = "";
-    let sawStdout = false;
-
-    // Drain stderr concurrently. Antigravity can emit verbose diagnostic logs;
-    // if nobody reads stderr, the child can block before stdout closes.
-    proc.stderr?.setEncoding("utf8");
-    proc.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-
-    const closePromise = new Promise<number | null>((resolve, reject) => {
-      proc.on("close", (code: number | null) => resolve(code));
-      proc.on("error", reject);
-    });
-
-    // Process stdout
-    if (proc.stdout) {
-      proc.stdout.setEncoding("utf8");
-
-      for await (const chunk of proc.stdout) {
-        const text = String(chunk);
-        if (text.length > 0) {
-          sawStdout = true;
-        }
-        yield { type: "text", content: text };
+    const os = getNodeModule<typeof import("os")>("os");
+    const readline = getNodeModule<typeof import("readline")>("readline");
+    const resume = sessionId && AGY_CONVERSATION_ID.test(sessionId) ? sessionId : undefined;
+    const invocation = resolveAntigravityCommand([
+      "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands",
+    ], this.customPath);
+    let directory: string | undefined;
+    const removeFiles = () => {
+      if (directory) {
+        try { fs.rmSync(directory, { recursive: true, force: true }); } catch { /* Retry on close. */ }
       }
+    };
+    let proc: ChildProcessType | undefined;
+    let closed = false;
+    let stopping = false;
+    const stop = () => {
+      if (!proc || closed || stopping) return;
+      stopping = true;
+      if (invocation.shell && proc.pid) {
+        getChildProcess().execFile(windowsSystemCommand("taskkill.exe"), ["/pid", String(proc.pid), "/t", "/f"],
+          { windowsHide: true, timeout: 3000 }, error => { if (error && !closed) proc?.kill(); });
+      } else proc.kill();
+    };
+    try {
+      const prompt = formatAntigravityPrompt(messages, systemPrompt, resume !== undefined, () =>
+        directory ??= fs.mkdtempSync(path.join(os.tmpdir(), "llm-hub-agy-"))
+      );
+      const { command, args, shell } = invocation;
+      const env = buildCliEnvironment() ?? {};
+      delete env.ELECTRON_RUN_AS_NODE;
+      if (resume) args.push("--conversation", resume);
+      if (directory) {
+        if (shell) env.LLM_HUB_AGY_ATTACHMENTS = directory;
+        args.push("--add-dir", shell ? '"%LLM_HUB_AGY_ATTACHMENTS%"' : directory);
+      }
+      if (shell) env.LLM_HUB_AGY_COMMAND = command;
+      proc = getChildProcess().spawn(shell ? windowsSystemCommand("cmd.exe") : command,
+        shell ? ["/d", "/v:off", "/s", "/c", `""%LLM_HUB_AGY_COMMAND%" ${args.join(" ")}"`] : args, {
+          env, cwd: workingDirectory || undefined, shell: false, windowsHide: true, windowsVerbatimArguments: shell,
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      let diagnostics = "";
+      proc.stderr?.setEncoding("utf8").on("data", (data: string) => { diagnostics = (diagnostics + data).slice(-8192); });
+      let failure: Error | undefined;
+      proc.once("error", error => { failure = error; });
+      proc.stdin?.on("error", (error: Error) => { failure = error; stop(); });
+      const child = proc;
+      const exit = new Promise<number | null>(resolve => child.once("close", (code: number | null) => {
+        closed = true;
+        removeFiles();
+        resolve(code);
+      }));
+      signal?.addEventListener("abort", stop, { once: true });
+      if (!proc.stdout || !proc.stdin) throw new Error("Antigravity CLI pipes unavailable");
+      const lines = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
+      proc.stdin.end(JSON.stringify({ event: "user", message: { content: prompt } }) + "\n");
+      let responseStep: number | undefined;
+      let streamed = "";
+      let result: AntigravityResult | undefined;
+      for await (const line of lines) {
+        if (!line.trim()) continue;
+        let event: AntigravityEvent;
+        try {
+          event = JSON.parse(line) as AntigravityEvent;
+        } catch {
+          // Ignore non-JSON output such as CLI warnings.
+          continue;
+        }
+        const step = event.step_update;
+        if (event.event === "result") result = event.result;
+        if (event.event === "step_update" && step?.step_type === "agent_response" && step.text_delta) {
+          const separator = responseStep !== undefined && responseStep !== step.step_index ? "\n\n" : "";
+          if (responseStep !== step.step_index) streamed = "";
+          responseStep = step.step_index;
+          streamed += step.text_delta;
+          yield { type: "text", content: separator + step.text_delta };
+        }
+      }
+      const code = await exit;
+      if (signal?.aborted) throw new Error("Antigravity CLI session aborted");
+      if (failure || code !== 0 || result?.status !== "SUCCESS") {
+        yield { type: "error", error: result?.error || diagnostics.trim() || failure?.message ||
+          (code !== 0 ? `Antigravity CLI exited with code ${code}` : "Antigravity CLI returned no successful result.") };
+      } else {
+        const response = result.response ?? "";
+        const tail = response.startsWith(streamed) ? response.slice(streamed.length) : response && `\n\n${response}`;
+        if (tail) yield { type: "text", content: tail };
+        if (!response && responseStep === undefined) yield { type: "error", error: "Antigravity CLI returned no response." };
+        if (result.conversation_id && AGY_CONVERSATION_ID.test(result.conversation_id)) {
+          yield { type: "session_id", sessionId: result.conversation_id };
+        }
+      }
+      yield { type: "done" };
+    } finally {
+      signal?.removeEventListener("abort", stop);
+      stop();
+      removeFiles();
     }
-
-    // Wait for process to complete
-    const code = await closePromise;
-    if (code !== 0) {
-      const message = stderr.trim() || `Antigravity CLI exited with code ${code}`;
-      yield { type: "error", error: message };
-    } else if (!sawStdout) {
-      const diagnostics = stderr.trim();
-      yield {
-        type: "error",
-        error: diagnostics
-          ? `Antigravity CLI returned no response. Diagnostics:\n${diagnostics}`
-          : "Antigravity CLI returned no response.",
-      };
-    }
-
-    yield { type: "done" };
   }
 }
 
@@ -1217,9 +1145,6 @@ export class CodexCliProvider extends BaseCliProvider {
   }
 }
 
-/** Budget in base64 bytes for earlier messages only. */
-const CLAUDE_REPLAY_ATTACHMENT_BUDGET = 16 * 1024 * 1024;
-
 type ClaudePrintBlock =
   | { type: "text"; text: string }
   | { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } };
@@ -1229,7 +1154,7 @@ function claudePrintContent(messages: Message[], userText: string) {
   if (!messages.some(message => message.attachments?.length)) {
     return messages.length > 1 ? formatHistoryAsPrompt(messages, "") : userText;
   }
-  let budget = CLAUDE_REPLAY_ATTACHMENT_BUDGET;
+  let budget = CLI_REPLAY_ATTACHMENT_BUDGET;
   const blocks: ClaudePrintBlock[] = [];
   // Build backwards so the newest attachments get first use of the budget.
   // Reversing the blocks at the end restores message order and filename labels.
@@ -1333,7 +1258,7 @@ function windowsSystemCommand(name: string): string {
  *   JSON string escaping. The process maintains full conversation context
  *   internally so --resume is not needed.
  * - Antigravity CLI / Codex CLI: Per-message process spawning with CLI-native
- *   resume flags for session continuity (these CLIs don't support stream-json input).
+ *   resume flags for session continuity.
  *
  * Chat lifecycle:  create on first CLI message → reuse → terminate on provider change / new chat / unmount
  * Workflow lifecycle: create at workflow start → pass through context → terminate at workflow end
@@ -1354,6 +1279,7 @@ export class PersistentCliSession {
   private removePrompt?: () => void;
   private exitError = "";
   private claudeUsesWrapper = false;
+  private antigravityLifetime?: AbortController;
 
   // Async I/O for persistent mode (Claude CLI)
   private stdoutBuffer = "";
@@ -1386,6 +1312,7 @@ export class PersistentCliSession {
    * spawned per-message).
    */
   start(): void {
+    if (this._providerType === "antigravity-cli") this.antigravityLifetime ??= new AbortController();
     this._isAlive = true;
   }
 
@@ -1603,7 +1530,9 @@ export class PersistentCliSession {
       const replay = (!this.proc || this.closed) && !this.sessionId;
       yield* this.sendViaPersistentClaude(userMessage, replay ? allMessages : allMessages.slice(-1), systemPrompt, signal);
     } else {
-      yield* this.sendViaNewProcess(allMessages, systemPrompt, signal);
+      const lifetime = this.antigravityLifetime?.signal;
+      const requestSignal = lifetime && signal ? AbortSignal.any([lifetime, signal]) : lifetime ?? signal;
+      yield* this.sendViaNewProcess(allMessages, systemPrompt, requestSignal);
     }
   }
 
@@ -1685,12 +1614,6 @@ export class PersistentCliSession {
       yield chunk;
     }
 
-    // Antigravity CLI doesn't emit session_id in print mode, so store a sentinel.
-    // Subsequent messages use `--continue` to resume the most recent conversation.
-    if (this._providerType === "antigravity-cli" && !this.sessionId) {
-      this.sessionId = "__continue__";
-    }
-
     if (signal?.aborted) {
       throw new Error("CLI session aborted");
     }
@@ -1723,6 +1646,8 @@ export class PersistentCliSession {
 
   /** Terminate the entire session (process + state). */
   terminate(): void {
+    this.antigravityLifetime?.abort();
+    this.antigravityLifetime = undefined;
     this.killProcess();
     this._isAlive = false;
     this.sessionId = null;
@@ -1844,48 +1769,21 @@ export async function verifyCli(customPath?: string): Promise<CliVerifyResult> {
     return { success: false, stage: "version", error: versionCheck.error || "Antigravity CLI not found" };
   }
 
-  // Step 2: Check if logged in (run a simple prompt)
-  const loginCheck = await new Promise<{ success: boolean; error?: string }>((resolve) => {
-    try {
-      const { command, args, shell } = resolveAntigravityCommand(["--print", "Hello"], customPath);
-      const proc = spawn(command, args, {
-        stdio: ["pipe", "pipe", "pipe"],
-        shell,
-        env: buildCliEnvironment(),
-      });
-      proc.stdin?.end();
-
-      let stderr = "";
-      proc.stderr?.on("data", (data: Uint8Array) => {
-        stderr += new TextDecoder().decode(data);
-      });
-
-      proc.on("close", (code: number | null) => {
-        if (code === 0) {
-          resolve({ success: true });
-        } else {
-          resolve({ success: false, error: formatWindowsCliError(stderr) || `Exit code: ${code}` });
-        }
-      });
-
-      proc.on("error", (err: Error) => {
-        resolve({ success: false, error: formatWindowsCliError(err.message) });
-      });
-
-      window.setTimeout(() => {
-        proc.kill();
-        resolve({ success: false, error: formatWindowsCliError("Timeout - CLI may not be logged in") });
-      }, 30000);
-    } catch (err) {
-      resolve({ success: false, error: formatWindowsCliError(String(err)) });
+  // Verify the same protocol used by chat so older CLIs fail here with their actual diagnostic.
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 30000);
+  try {
+    const provider = new AntigravityCliProvider(customPath);
+    const messages: Message[] = [{ role: "user", content: "Hello", timestamp: Date.now() }];
+    for await (const chunk of provider.chatStream(messages, "", "", controller.signal)) {
+      if (chunk.type === "error") return { success: false, stage: "login", error: chunk.error };
     }
-  });
-
-  if (!loginCheck.success) {
-    return { success: false, stage: "login", error: loginCheck.error || "Please run 'agy' in terminal to log in" };
+    return { success: true, stage: "login" };
+  } catch (error) {
+    return { success: false, stage: "login", error: controller.signal.aborted ? "Timeout - CLI may not be logged in" : String(error) };
+  } finally {
+    window.clearTimeout(timeout);
   }
-
-  return { success: true, stage: "login" };
 }
 
 /**

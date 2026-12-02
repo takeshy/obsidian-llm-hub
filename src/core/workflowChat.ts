@@ -70,7 +70,7 @@ async function* streamProviderChat(
       const vaultBasePath =
         (plugin.app.vault.adapter as unknown as { basePath?: string }).basePath || ".";
       const cliSystemPrompt = `${systemPrompt}\n\nNote: You are running in CLI mode with limited capabilities. You can read and search vault files, but cannot modify them.`;
-      yield* provider.chatStream(userMessages, cliSystemPrompt, vaultBasePath);
+      yield* provider.chatStream(userMessages, cliSystemPrompt, vaultBasePath, request.abortSignal);
       return;
     }
 

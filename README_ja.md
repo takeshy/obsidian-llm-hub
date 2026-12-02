@@ -774,6 +774,8 @@ Windows では[公式ドキュメント](https://opencode.ai/docs/ja/windows-wsl
 2. `agy` で認証
 3. Antigravity CLI セクションで「Verify」をクリック
 
+チャットには `--input-format stream-json` に対応した `agy` が必要です。各ターンで、設定した件数の過去メッセージを送ります。Google 検索で自動保存が無効になったチャットでは、CLI 側の履歴に過去の会話が残らないよう、今回のメッセージだけを渡します。テキスト添付は本文に含め、それ以外の添付は CLI が読める一時フォルダーにコピーし、リクエスト終了時に削除します。読み取れるファイル形式は CLI とモデルによって異なります。過去の添付は新しい順に合計 16 MiB（base64）まで送ります。
+
 **Claude CLI:**
 
 1. [Claude Code](https://github.com/anthropics/claude-code) をインストール: `npm install -g @anthropic-ai/claude-code`

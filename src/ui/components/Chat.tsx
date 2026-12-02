@@ -128,6 +128,7 @@ import {
 	PAID_RATE_LIMIT_RETRY_DELAYS_MS,
 	buildErrorMessage,
 	limitConversationHistory,
+	prepareCliChatHistory,
 	prepareGeminiChatHistory,
 	type CliSessionInfo,
 	type ChatHistory,
@@ -1521,7 +1522,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				try {
 					const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: isCodexCli ? "codex" : "none" });
 					if (!capabilities) return { message: null };
-					const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
+					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
+					const { messages: allMessages, freshSession, omittedGroundedHistory } = prepareCliChatHistory(
+						currentProvider, messages, userMessage, maxPreviousMessages,
+						!!getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding, capabilities.routed,
+					);
+					if (omittedGroundedHistory) new Notice(t("chat.agyGroundedHistoryOmitted"));
 					let codexMcpUrl: string | undefined;
 
 					// Build system prompt for CLI. Codex's direct filesystem access stays
@@ -1689,11 +1695,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const vaultBasePath = (plugin.app.vault.adapter as unknown as { basePath?: string }).basePath;
 					if (isClaudeCli && !vaultBasePath) throw new Error("Claude print chat requires a local vault directory.");
 
-					// Determine current provider name
-					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
-
-					// Claude print chat replays the selected history and current system prompt on each turn.
-					const freshSession = isClaudeCli || capabilities.routed;
 					const existingSession = persistentCliRef.current;
 					let session: PersistentCliSession;
 					if (!freshSession && existingSession?.isAlive && existingSession.provider === currentProvider) {

@@ -783,6 +783,8 @@ OpenCode [recommends WSL](https://opencode.ai/docs/ja/windows-wsl) on Windows fo
 2. Authenticate with `agy`
 3. Click "Verify" in Antigravity CLI section
 
+Chat requires an `agy` version that supports `--input-format stream-json`. Each chat turn sends the selected number of previous messages. In chats with automatic saving disabled after Google Search, only the current message goes to the CLI because it keeps its own transcripts. Text attachments are included inline. Other files are copied to a temporary workspace that the CLI can read for that request, and removed afterwards. The CLI and model determine which file formats they can interpret. Earlier attachments share a 16 MiB base64 budget, newest first.
+
 **Claude CLI:**
 1. Install [Claude Code](https://github.com/anthropics/claude-code): `npm install -g @anthropic-ai/claude-code`
 2. Authenticate with `claude`
