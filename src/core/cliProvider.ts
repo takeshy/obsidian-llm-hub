@@ -278,21 +278,20 @@ export function resolveAntigravityCommand(args: string[], customPath?: string): 
   return { command: "agy", args, shell: false };
 }
 
-function formatWindowsCliError(message: string | undefined): string | undefined {
-  if (!isWindows()) return message;
-  const installHint = "Antigravity CLI not found. Install Antigravity CLI and ensure `agy` is in your PATH.";
-  if (!message) return installHint;
-  if (
-    message.includes("Cannot find module") ||
-    message.includes("MODULE_NOT_FOUND") ||
-    message.includes("not recognized") ||
-    message.includes("cannot find the path") ||
-    message.includes("agy") ||
-    message.includes("ENOENT")
-  ) {
-    return installHint;
+/** Run native executables directly and quote Windows wrapper paths consistently for chat and Verify. */
+function spawnAntigravity({ command, args, shell }: ResolvedCommand, cwd?: string, attachmentDir?: string) {
+  const env = buildCliEnvironment() ?? {};
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (attachmentDir) {
+    if (shell) env.LLM_HUB_AGY_ATTACHMENTS = attachmentDir;
+    args.push("--add-dir", shell ? '"%LLM_HUB_AGY_ATTACHMENTS%"' : attachmentDir);
   }
-  return message;
+  if (shell) env.LLM_HUB_AGY_COMMAND = command;
+  return getChildProcess().spawn(shell ? windowsSystemCommand("cmd.exe") : command,
+    shell ? ["/d", "/v:off", "/s", "/c", `""%LLM_HUB_AGY_COMMAND%" ${args.join(" ")}"`] : args, {
+      env, cwd: cwd || undefined, shell: false, windowsHide: true, windowsVerbatimArguments: shell,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
 }
 
 /**
@@ -791,20 +790,8 @@ export class AntigravityCliProvider extends BaseCliProvider {
       const prompt = formatAntigravityPrompt(messages, systemPrompt, resume !== undefined, () =>
         directory ??= fs.mkdtempSync(path.join(os.tmpdir(), "llm-hub-agy-"))
       );
-      const { command, args, shell } = invocation;
-      const env = buildCliEnvironment() ?? {};
-      delete env.ELECTRON_RUN_AS_NODE;
-      if (resume) args.push("--conversation", resume);
-      if (directory) {
-        if (shell) env.LLM_HUB_AGY_ATTACHMENTS = directory;
-        args.push("--add-dir", shell ? '"%LLM_HUB_AGY_ATTACHMENTS%"' : directory);
-      }
-      if (shell) env.LLM_HUB_AGY_COMMAND = command;
-      proc = getChildProcess().spawn(shell ? windowsSystemCommand("cmd.exe") : command,
-        shell ? ["/d", "/v:off", "/s", "/c", `""%LLM_HUB_AGY_COMMAND%" ${args.join(" ")}"`] : args, {
-          env, cwd: workingDirectory || undefined, shell: false, windowsHide: true, windowsVerbatimArguments: shell,
-          stdio: ["pipe", "pipe", "pipe"],
-        });
+      if (resume) invocation.args.push("--conversation", resume);
+      proc = spawnAntigravity(invocation, workingDirectory, directory);
       let diagnostics = "";
       proc.stderr?.setEncoding("utf8").on("data", (data: string) => { diagnostics = (diagnostics + data).slice(-8192); });
       let failure: Error | undefined;
@@ -1712,7 +1699,7 @@ export function isCliProvider(provider: ChatProvider): boolean {
 
 export interface CliVerifyResult {
   success: boolean;
-  stage: "version" | "login";
+  stage: "version" | "protocol" | "login";
   error?: string;
 }
 
@@ -1725,51 +1712,38 @@ export async function verifyCli(customPath?: string): Promise<CliVerifyResult> {
     return { success: false, stage: "version", error: "CLI not available on mobile" };
   }
 
-  // Dynamically import child_process (not available on mobile)
-  const { spawn } = getChildProcess();
-
-  // Step 1: Check if CLI exists (--version)
-  const versionCheck = await new Promise<{ success: boolean; error?: string }>((resolve) => {
-    try {
-      const { command, args, shell } = resolveAntigravityCommand(["--version"], customPath);
-      const proc = spawn(command, args, {
-        stdio: ["pipe", "pipe", "pipe"],
-        shell,
-        env: buildCliEnvironment(),
+  // The older Windows CLI also supports --print, but cannot run the chat protocol.
+  try {
+    const helpCheck = await new Promise<CliVerifyResult>((resolve) => {
+      const proc = spawnAntigravity(resolveAntigravityCommand(["--help"], customPath));
+      let output = "";
+      const collect = (chunk: string) => { output += chunk; };
+      proc.stdout?.setEncoding("utf8").on("data", collect);
+      proc.stderr?.setEncoding("utf8").on("data", collect);
+      const timeout = window.setTimeout(() => {
+        proc.kill();
+        resolve({ success: false, stage: "version", error: "agy --help timed out" });
+      }, 30000);
+      proc.once("error", error => {
+        window.clearTimeout(timeout);
+        resolve({ success: false, stage: "version", error: error.message });
       });
-      proc.stdin?.end();
-
-      let stderr = "";
-      proc.stderr?.on("data", (data: Uint8Array) => {
-        stderr += new TextDecoder().decode(data);
-      });
-
-      proc.on("close", (code: number | null) => {
-        if (code === 0) {
-          resolve({ success: true });
+      proc.once("close", code => {
+        window.clearTimeout(timeout);
+        if (code !== 0) {
+          resolve({ success: false, stage: "version", error: output.trim() || `agy --help exited with code ${code}` });
         } else {
-          resolve({ success: false, error: formatWindowsCliError(stderr) || `Exit code: ${code}` });
+          const supported = ["--input-format", "--output-format", "--disable-slash-commands"].every(flag => output.includes(flag));
+          resolve({ success: supported, stage: "protocol" });
         }
       });
-
-      proc.on("error", (err: Error) => {
-        resolve({ success: false, error: formatWindowsCliError(err.message) });
-      });
-
-      window.setTimeout(() => {
-        proc.kill();
-        resolve({ success: false, error: formatWindowsCliError("Timeout") });
-      }, 30000);
-    } catch (err) {
-      resolve({ success: false, error: formatWindowsCliError(String(err)) });
-    }
-  });
-
-  if (!versionCheck.success) {
-    return { success: false, stage: "version", error: versionCheck.error || "Antigravity CLI not found" };
+      proc.stdin?.end();
+    });
+    if (!helpCheck.success) return helpCheck;
+  } catch (error) {
+    return { success: false, stage: "version", error: String(error) };
   }
 
-  // Verify the same protocol used by chat so older CLIs fail here with their actual diagnostic.
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 30000);
   try {

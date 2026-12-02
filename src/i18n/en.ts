@@ -110,6 +110,7 @@ export const en = {
   "settings.cliVerify": "Verify",
   "settings.cliDisable": "Disable",
   "settings.cliVerifying": "Verifying...",
+  "settings.cliUpdateAntigravity": "Update the CLI with `agy update`, then click Verify again. This version does not support stream-json chat.",
   "settings.cliVerifyingCli": "Verifying CLI...",
   "settings.cliNotFound": "CLI not found: ",
   "settings.cliLoginRequired": "Login required: ",

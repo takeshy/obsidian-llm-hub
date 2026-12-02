@@ -108,6 +108,7 @@ export const ja: Record<string, string> = {
   "settings.cliVerify": "検証",
   "settings.cliDisable": "無効化",
   "settings.cliVerifying": "検証中...",
+  "settings.cliUpdateAntigravity": "このバージョンはチャットに必要な stream-json に対応していません。ターミナルで agy update を実行し、もう一度「検証」を押してください。",
   "settings.cliVerifyingCli": "CLIを検証中...",
   "settings.cliNotFound": "CLIが見つかりません: ",
   "settings.cliLoginRequired": "ログインが必要です: ",

@@ -103,7 +103,14 @@ function createCliVerifyRow(
       button
         .setButtonText(t("settings.cliVerify"))
         .setCta()
-        .onClick(() => void options.onVerify(statusEl))
+        .onClick(async () => {
+          button.setDisabled(true);
+          try {
+            await options.onVerify(statusEl);
+          } finally {
+            button.setDisabled(false);
+          }
+        })
     );
   }
 
@@ -190,11 +197,12 @@ async function handleVerifyCli(
 
     if (!result.success) {
       statusEl.addClass("llm-hub-cli-status--error");
-      plugin.settings.cliConfig = { ...plugin.settings.cliConfig, [verifiedKey]: false };
-      await plugin.saveSettings();
+      // This row is already unverified. Saving rerenders settings and detaches statusEl.
 
       statusEl.empty();
-      if (result.stage === "version") {
+      if (result.stage === "protocol") {
+        statusEl.setText(t("settings.cliUpdateAntigravity"));
+      } else if (result.stage === "version") {
         statusEl.createEl("strong", { text: t("settings.cliNotFound") });
         statusEl.createSpan({ text: result.error || notFoundFallback });
       } else {
@@ -210,7 +218,6 @@ async function handleVerifyCli(
     new Notice(successNotice);
   } catch (err) {
     plugin.settings.cliConfig = { ...plugin.settings.cliConfig, [verifiedKey]: false };
-    await plugin.saveSettings();
     statusEl.addClass("llm-hub-cli-status--error");
     statusEl.empty();
     statusEl.createEl("strong", { text: t("common.error") });

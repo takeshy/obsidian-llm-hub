@@ -5,7 +5,7 @@ import * as readline from "node:readline";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AntigravityCliProvider, PersistentCliSession } from "./cliProvider";
+import { AntigravityCliProvider, PersistentCliSession, verifyCli } from "./cliProvider";
 import { prepareCliChatHistory } from "../ui/components/chat/chatUtils";
 import type { Message } from "../types";
 
@@ -34,7 +34,7 @@ function setup(wrapper = false) {
     proc.stdout.end(events.map(x => JSON.stringify(x)).join("\n"));
     proc.emit("close", 0);
   }
-  return { provider: new AntigravityCliProvider(command), proc, spawn, finish };
+  return { command, provider: new AntigravityCliProvider(command), proc, spawn, finish };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -146,5 +146,34 @@ describe("Antigravity chat", () => {
     finish();
     await expect(pending).rejects.toThrow("aborted");
     expect(fs.existsSync(directory)).toBe(false);
+  });
+});
+
+describe("Antigravity verification on Windows", () => {
+  it.each(["stdout", "stderr"] as const)("identifies an old CLI from help on %s before attempting login", async output => {
+    const { command, proc, spawn, finish } = setup(true);
+    const result = verifyCli(command);
+    const [executable, args, options] = spawn.mock.calls[0];
+    expect(executable).toMatch(/cmd\.exe$/i);
+    expect(args.join(" ")).toContain('"%LLM_HUB_AGY_COMMAND%" --help');
+    expect(options.env?.LLM_HUB_AGY_COMMAND).toBe(command);
+    proc[output].write("Usage of agy.exe:\r\n  --continue\r\n  --print\r\n");
+    finish();
+    await expect(result).resolves.toEqual({ success: false, stage: "protocol" });
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a successful chat result after finding the current protocol", async () => {
+    const { command, proc, finish } = setup(true);
+    const result = verifyCli(command);
+    proc.stderr.write("Usage: --input-format --output-format --disable-slash-commands");
+    // Verification starts the login probe after this process closes.
+    proc.emit("close", 0);
+    const chat = setup(true);
+    await Promise.resolve();
+    expect(chat.spawn.mock.calls[0][1].join(" ")).toContain("--input-format stream-json");
+    chat.finish({ event: "result", result: { status: "SUCCESS", response: "OK" } });
+    await expect(result).resolves.toEqual({ success: true, stage: "login" });
+    finish();
   });
 });
