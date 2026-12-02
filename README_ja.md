@@ -825,7 +825,7 @@ Claude CLI の場合は `which claude`、Codex CLI の場合は `which codex` �
 </details>
 
 > [!TIP]
-> **Claude CLI ヒント:** LLM Hub のチャットセッションはローカルに保存されます。Obsidian の外で会話を続けるには、Vault ディレクトリで `claude --resume` を実行して過去のセッションを表示・再開できます。
+> **Claude CLI の履歴:** 通常チャットでは、Claude は応答中の会話をメモリに保持します。プラグインで保存した会話は LLM Hub のチャット履歴から開けます。
 
 ### ワークスペース設定
 

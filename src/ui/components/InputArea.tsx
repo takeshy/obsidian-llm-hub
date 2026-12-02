@@ -264,6 +264,17 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
       }));
   };
 
+  const attachmentKinds: readonly Attachment["type"][] | undefined =
+    model === "claude-cli" ? ["image", "pdf", "text"] : undefined;
+
+  const validatePendingAttachments = () => {
+    if (!attachmentKinds) return true;
+    const unsupported = pendingAttachments.filter(file => !attachmentKinds.includes(file.type));
+    if (!unsupported.length) return true;
+    new Notice(t("input.claudeUnsupportedAttachments", { names: unsupported.map(file => file.name).join(", ") }));
+    return false;
+  };
+
   const handleSubmit = () => {
     if ((input.trim() || pendingAttachments.length > 0) && !isLoading) {
       // Intercept /compact command
@@ -274,6 +285,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
         }
         return;
       }
+      if (!validatePendingAttachments()) return;
       // Intercept /skillFolder command — send with skill path as metadata
       if (input.trim().startsWith("/")) {
         const trimmed = input.trim();
@@ -319,6 +331,10 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
 
   const handleVoiceSubmit = (content: string) => {
     if (!content.trim() || isLoading) return;
+    if (!validatePendingAttachments()) {
+      insertDictation(content);
+      return;
+    }
     onInputHistoryAdd(content);
     void onSend(content, pendingAttachments.length > 0 ? pendingAttachments : undefined);
     historyIndexRef.current = null;
@@ -582,12 +598,11 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     }
   };
 
-  const attachmentKinds = model === "claude-cli" ? ["image", "pdf", "text"] as const : undefined;
-
   const processFile = async (file: File): Promise<Attachment | null> => {
     const result = await fileToAttachment(file, attachmentKinds);
     if (isAttachmentRejection(result)) {
       if (result.reason === "too-large") new Notice(t("input.fileTooLarge", { name: file.name }));
+      else if (attachmentKinds) new Notice(t("input.claudeUnsupportedAttachments", { names: file.name }));
       return null;
     }
     return result;

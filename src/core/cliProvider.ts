@@ -1218,16 +1218,14 @@ export class CodexCliProvider extends BaseCliProvider {
 }
 
 /** Claude's stream-json user message accepts text, images and PDF documents. */
-function claudePrintContent(messages: Message[], userText: string, prefix: string) {
+function claudePrintContent(messages: Message[], userText: string) {
   if (!messages.some(message => message.attachments?.length)) {
-    const prompt = messages.length > 1 ? formatHistoryAsPrompt(messages, "") : userText;
-    return prefix ? `System: ${prefix}\n\n${prompt}` : prompt;
+    return messages.length > 1 ? formatHistoryAsPrompt(messages, "") : userText;
   }
   const blocks: Array<
     { type: "text"; text: string } |
     { type: "image" | "document"; source: { type: "base64"; media_type: string; data: string } }
   > = [];
-  if (prefix) blocks.push({ type: "text", text: `System: ${prefix}` });
   for (const message of messages) {
     const text = messages.length > 1 ? `${message.role}: ${message.content}` : userText;
     if (text) blocks.push({ type: "text", text });
@@ -1246,6 +1244,52 @@ function claudePrintContent(messages: Message[], userText: string, prefix: strin
     }
   }
   return blocks;
+}
+
+// Only fixed flags and quoted environment references enter the wrapper command.
+function spawnClaudePrint(invocation: ResolvedCommand, cwd: string, systemPrompt: string) {
+  const { spawn } = getChildProcess();
+  const { command, shell, args } = invocation;
+  const env = buildCliEnvironment() ?? {};
+  let cleanup: (() => void) | undefined;
+  try {
+    if (systemPrompt && (shell || new TextEncoder().encode(systemPrompt).length > 16_000)) {
+      const fs = getNodeModule<typeof import("fs")>("fs");
+      const path = getNodeModule<typeof import("path")>("path");
+      const os = getNodeModule<typeof import("os")>("os");
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llm-hub-claude-"));
+      cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
+      const file = path.join(dir, "system.txt");
+      fs.writeFileSync(file, systemPrompt, { mode: 0o600 });
+      if (shell) env.LLM_HUB_CLAUDE_PROMPT_FILE = file;
+      args.push("--system-prompt-file", shell ? '"%LLM_HUB_CLAUDE_PROMPT_FILE%"' : file);
+    } else if (systemPrompt) {
+      args.push("--system-prompt", systemPrompt);
+    }
+
+    let executable = command;
+    let argv = args;
+    if (shell) {
+      env.LLM_HUB_CLAUDE_COMMAND = command;
+      executable = windowsSystemCommand("cmd.exe");
+      argv = ["/d", "/v:off", "/s", "/c", `""%LLM_HUB_CLAUDE_COMMAND%" ${args.join(" ")}"`];
+    }
+    const proc = spawn(executable, argv, {
+      cwd, env, shell: false, stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true, windowsVerbatimArguments: shell,
+    });
+    // Node emits close even after a failed spawn. By then Claude has released the file.
+    if (cleanup) proc.once("close", cleanup);
+    return proc;
+  } catch (error) {
+    cleanup?.();
+    throw error;
+  }
+}
+
+function windowsSystemCommand(name: string): string {
+  const path = getNodeModule<typeof import("path")>("path");
+  return path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", name);
 }
 
 /**
@@ -1270,6 +1314,7 @@ export class PersistentCliSession {
   private _isAlive = false;
   private streamedBlockText = "";
   private exitError = "";
+  private claudeUsesWrapper = false;
 
   // Async I/O for persistent mode (Claude CLI)
   private stdoutBuffer = "";
@@ -1309,8 +1354,7 @@ export class PersistentCliSession {
    * Spawn the persistent Claude CLI process with stream-json input/output.
    * Called lazily on first sendMessage so that systemPrompt is available.
    */
-  private spawnPersistentClaude(systemPrompt: string): string {
-    const { spawn } = getChildProcess();
+  private spawnPersistentClaude(systemPrompt: string): void {
     const cliArgs = [
       "-p",
       "--input-format", "stream-json",
@@ -1318,28 +1362,22 @@ export class PersistentCliSession {
       "--verbose", "--include-partial-messages",
       "--tools", "Read,Glob,Grep", "--strict-mcp-config",
     ];
-    const { command, args, shell } = resolveClaudeCommand(cliArgs, this.customPath);
+    const invocation = resolveClaudeCommand(cliArgs, this.customPath);
+    invocation.args.push("--permission-mode", "dontAsk");
     if (this.sessionId) {
-      if (shell && !/^[a-zA-Z0-9-]+$/.test(this.sessionId)) throw new Error("Invalid Claude session ID");
-      args.push("--resume", this.sessionId);
+      if (invocation.shell && !/^[a-zA-Z0-9-]+$/.test(this.sessionId)) throw new Error("Invalid Claude session ID");
+      invocation.args.push("--resume", this.sessionId);
+    } else {
+      invocation.args.push("--no-session-persistence");
     }
-    // Windows wrappers invoke cmd.exe. Keep free-form text off its command line.
-    // Large RAG contexts can also exceed the OS argument limit on direct launches.
-    const promptViaStdin = shell || new TextEncoder().encode(systemPrompt).length > 16_000;
-    if (systemPrompt && !promptViaStdin) args.push("--system-prompt", systemPrompt);
-
     this.closed = false;
     this.stdoutBuffer = "";
     this.chunkQueue = [];
     this.chunkWaiter = null;
     this.exitError = "";
 
-    const proc = spawn(command, args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      shell,
-      cwd: this.workingDirectory,
-      env: buildCliEnvironment(),
-    });
+    const proc = spawnClaudePrint(invocation, this.workingDirectory, systemPrompt);
+    this.claudeUsesWrapper = invocation.shell;
     this.proc = proc;
     let stderr = "";
     proc.stderr.setEncoding("utf8");
@@ -1358,7 +1396,6 @@ export class PersistentCliSession {
     proc.stdout.on("data", (data: string) => {
       if (this.proc === proc) this.onStdoutData(data);
     });
-    return promptViaStdin ? systemPrompt : "";
   }
 
   /** Whether this session uses a persistent Claude CLI process */
@@ -1385,17 +1422,16 @@ export class PersistentCliSession {
   }
 
   private handleJsonMessage(parsed: Record<string, unknown>): void {
-    // Capture session_id from system init or result
-    if (typeof parsed.session_id === "string" && parsed.session_id && parsed.session_id !== this.sessionId) {
-      this.sessionId = parsed.session_id;
-      this.pushChunk({ type: "session_id", sessionId: parsed.session_id });
-    } else if (parsed.type === "result") {
-      const data = parsed.data as Record<string, unknown> | undefined;
-      const sid = data && typeof data.session_id === "string" ? data.session_id : null;
-      if (sid) {
-        this.sessionId = sid;
-        this.pushChunk({ type: "session_id", sessionId: sid });
-      }
+    // Fresh print sessions live only in this process. Their IDs cannot be resumed.
+    if (parsed.type === "control_request" && typeof parsed.request_id === "string") {
+      const request = parsed.request as Record<string, unknown> | undefined;
+      const response = request?.subtype === "can_use_tool"
+        ? { subtype: "success", response: { behavior: "deny", message: "Interactive approval is unavailable in print chat." } }
+        : { subtype: "error", error: "Unsupported Claude control request." };
+      this.proc?.stdin?.write(JSON.stringify({
+        type: "control_response", response: { request_id: parsed.request_id, ...response },
+      }) + "\n");
+      return;
     }
 
     if (parsed.type === "stream_event") {
@@ -1508,11 +1544,10 @@ export class PersistentCliSession {
     signal?: AbortSignal
   ): AsyncGenerator<StreamChunk> {
     if (signal?.aborted) throw new Error("CLI session aborted");
-    let prefix = "";
     // Spawn process on first message, or restart if it died
     if (!this.proc || this.closed) {
       this.killProcess();
-      prefix = this.spawnPersistentClaude(systemPrompt);
+      this.spawnPersistentClaude(systemPrompt);
     }
 
     if (!this.proc?.stdin) {
@@ -1525,7 +1560,7 @@ export class PersistentCliSession {
     // Write user message as stream-json input
     const inputMsg = JSON.stringify({
       type: "user",
-      message: { role: "user", content: claudePrintContent(messages, userMessage, prefix) },
+      message: { role: "user", content: claudePrintContent(messages, userMessage) },
     });
     this.streamedBlockText = "";
     const abort = () => this.killProcess();
@@ -1587,8 +1622,18 @@ export class PersistentCliSession {
 
   /** Kill the persistent process without clearing session state */
   private killProcess(): void {
-    if (this.proc && !this.proc.killed) {
-      this.proc.kill("SIGTERM");
+    const proc = this.proc;
+    if (proc && !proc.killed && proc.exitCode == null && proc.signalCode == null && this.claudeUsesWrapper && proc.pid) {
+      // Keep cmd.exe alive until taskkill has located the descendants. Do not block the UI.
+      getChildProcess().execFile(windowsSystemCommand("taskkill.exe"), [
+        "/pid", String(proc.pid), "/t", "/f",
+      ], { windowsHide: true, timeout: 3000 }, error => {
+        proc.stdin?.end();
+        if (error && proc.exitCode == null && proc.signalCode == null) proc.kill("SIGTERM");
+      });
+    } else if (proc) {
+      proc.stdin?.end();
+      if (!proc.killed && proc.exitCode == null && proc.signalCode == null) proc.kill("SIGTERM");
     }
     this.proc = null;
     this.closed = true;

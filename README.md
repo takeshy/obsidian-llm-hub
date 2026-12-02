@@ -831,7 +831,7 @@ If detection fails, specify the CLI executable path directly (e.g., `~/.local/bi
 </details>
 
 > [!TIP]
-> **Claude CLI tip:** Chat sessions from LLM Hub are stored locally. You can continue conversations outside of Obsidian by running `claude --resume` in your vault directory to see and resume past sessions.
+> **Claude CLI history:** Print chat keeps the current turn in memory. Use LLM Hub’s chat history to reopen conversations saved by the plugin.
 
 ### Workspace Settings
 - **Workspace Folder** - Chat history and settings location

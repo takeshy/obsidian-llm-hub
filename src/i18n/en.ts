@@ -2,6 +2,7 @@ import type { SharedTranslationKey } from "obsidian-llm-hub-common/i18n";
 
 // English translations (base language)
 export const en = {
+  "input.claudeUnsupportedAttachments": "Claude CLI supports images, PDFs and text files. Remove {{names}} or choose a model that supports the file type.",
   "input.historyLimit": "Past messages to resend (0-99)",
   "input.skillsAndMcp": "Skills & MCP",
   "input.filterAll": "All",

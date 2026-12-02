@@ -280,7 +280,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const liveCallRef = useRef(liveCall);
 	liveCallRef.current = liveCall;
 	const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
-	const ragEnabledState = true;  // RAG is always available; individual stores managed in settings
 	const [ragSettingNames, setRagSettingNames] = useState<string[]>(plugin.getRagSettingNames());
 	const [selectedRagSetting, setSelectedRagSetting] = useState<string | null>(
 		plugin.workspaceState.selectedRagSetting
@@ -501,8 +500,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const allowWebSearch = !isCliMode && !!activeSearchProvider
 		&& providerSupportsWebSearch(activeSearchProvider, getApiProviderModelName(currentModel) || activeSearchProvider.enabledModels[0] || "",
 			plugin.settings.webSearch, nativeGoogleSearch && supportsSearchSuggestions);
-	// Server RAG needs API mode; local RAG works everywhere
-	const allowRag = ragEnabledState;
+	// Print-only CLIs can use an index only when the host retrieves context for them.
+	const allowRag = AUTOMATIC_RAG_RETRIEVAL || (!isClaudeCliMode && !isAntigravityCliMode);
 	const resolvedApiModelName = getApiProviderModelName(currentModel) || "";
 	const reasoningEffortOptions: ReasoningEffort[] = (() => {
 		if (!activeSearchProvider || isImageGenerationModel(currentModel)) return [];
@@ -1398,8 +1397,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		);
 		const tools = toolSupport === "codex" ? vaultTools.filter(tool => CODEX_VAULT_TOOLS.has(tool.name)) : [...vaultTools];
 		if (toolSupport === "full") tools.push(EXECUTE_JAVASCRIPT_TOOL, GET_WORKFLOW_SPEC_TOOL);
-		const canUseRag = AUTOMATIC_RAG_RETRIEVAL || (!isClaudeCliMode && !isAntigravityCliMode);
-		if (selectedRagSetting && !imageGeneration && canUseRag) {
+		if (selectedRagSetting && !imageGeneration && allowRag) {
 			tools.push({ ...RAG_SEARCH_TOOL, description: `${RAG_SEARCH_TOOL.description} Selected index: ${selectedRagSetting}.` });
 		}
 		const supportsMcp = toolSupport === "full" && !(isGemma4(currentModel) && selectedRagSetting);
@@ -1810,8 +1808,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						? { provider: currentProvider, sessionId: effectiveSessionId }
 						: (cliSession?.provider === currentProvider ? cliSession : null);
 
-					if (isActive() && (capabilities.routed || effectiveSessionId || cliSession?.provider !== currentProvider)) {
-						setCliSession(capabilities.routed ? null : newSession);
+					if (isActive() && (freshSession || effectiveSessionId || cliSession?.provider !== currentProvider)) {
+						setCliSession(freshSession ? null : newSession);
 					}
 
 					// Add assistant message with CLI model info
@@ -1835,7 +1833,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					return {
 						message: assistantMessage,
 						output: processedContent,
-						cliSession: capabilities.routed ? null : newSession || undefined,
+						cliSession: freshSession ? null : newSession || undefined,
 						status: {
 							value: stopped ? 0.5 : 1,
 							comment: stopped ? "stopped by user" : "completed",
@@ -3683,7 +3681,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						webSearchEnabled={webSearchEnabled}
 						ragEnabled={allowRag}
 						ragSettings={allowRag ? ragSettingNames : []}
-						selectedRagSetting={selectedRagSetting}
+						selectedRagSetting={allowRag ? selectedRagSetting : null}
 						ragTopK={ragTopK}
 						ragJevEnabled={ragJevEnabled}
 						ragSearchUntilFound={selectedRagConfig?.searchUntilFound ?? false}

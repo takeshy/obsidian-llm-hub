@@ -1,5 +1,6 @@
 // Japanese translations
 export const ja: Record<string, string> = {
+  "input.claudeUnsupportedAttachments": "Claude CLI に添付できるのは画像・PDF・テキストです。{{names}} を外すか、この種類のファイルに対応したモデルに切り替えてください。",
   "input.historyLimit": "再送する過去メッセージ数 (0〜99)",
   "input.skillsAndMcp": "スキル・MCP",
   "input.filterAll": "すべて",
