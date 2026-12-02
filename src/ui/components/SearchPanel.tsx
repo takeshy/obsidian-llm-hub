@@ -153,6 +153,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
   });
 
   // RAG settings section state
+  const [isSavingHybrid, setIsSavingHybrid] = useState(false);
   const [showRagConfig, setShowRagConfig] = useState(false);
   const [chunkSize, setChunkSize] = useState(() => {
     const setting = plugin.getRagSetting(
@@ -215,24 +216,31 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
 
   // Keep the search panel in sync with workspace state and RAG setting changes.
   useEffect(() => {
-    const syncRagSettings = () => {
+    let workspace = plugin.workspaceState;
+    const syncRagSettings = (preferred?: string | null) => {
       refreshSettings(revision => revision + 1);
       const names = plugin.getRagSettingNames();
       setRagSettingNames(names);
       setSelectedRagSetting(prev => {
-        const workspaceSelection = plugin.workspaceState.selectedRagSetting;
-        if (workspaceSelection && names.includes(workspaceSelection)) return workspaceSelection;
+        if (preferred && names.includes(preferred)) return preferred;
         if (prev && names.includes(prev)) return prev;
-        return names[0] ?? "";
+        const fallback = plugin.workspaceState.selectedRagSetting;
+        return fallback && names.includes(fallback) ? fallback : names[0] ?? "";
       });
     };
 
-    syncRagSettings();
-    plugin.settingsEmitter.on("workspace-state-loaded", syncRagSettings);
+    const handleWorkspaceLoaded = () => {
+      // Saving hybrid mode also emits this event. Keep the panel's selected index on edits.
+      const next = plugin.workspaceState;
+      syncRagSettings(next !== workspace ? next.selectedRagSetting : null);
+      workspace = next;
+    };
+    syncRagSettings(workspace.selectedRagSetting);
+    plugin.settingsEmitter.on("workspace-state-loaded", handleWorkspaceLoaded);
     plugin.settingsEmitter.on("rag-setting-changed", syncRagSettings);
 
     return () => {
-      plugin.settingsEmitter.off("workspace-state-loaded", syncRagSettings);
+      plugin.settingsEmitter.off("workspace-state-loaded", handleWorkspaceLoaded);
       plugin.settingsEmitter.off("rag-setting-changed", syncRagSettings);
     };
   }, [plugin]);
@@ -288,6 +296,17 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
   };
 
   // Handle RAG config field updates
+  const handleHybridSearchChange = async (enabled: boolean) => {
+    setIsSavingHybrid(true);
+    try {
+      await plugin.updateRagSetting(selectedRagSetting, { hybridSearch: enabled });
+    } catch (error) {
+      new Notice(t("common.error") + String(error));
+    } finally {
+      setIsSavingHybrid(false);
+    }
+  };
+
   const handleChunkSizeChange = useCallback((value: number) => {
     setChunkSize(value);
     if (selectedRagSetting) {
@@ -819,6 +838,18 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
         </div>
         {showRagConfig && (
           <div className="llm-hub-rag-config-section">
+            {currentRagSetting && (
+              <label className="llm-hub-search-param-label" title={t("settings.hybridSearch.desc")}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={currentRagSetting.hybridSearch === true}
+                  disabled={isSearching || ragSyncing || isSavingHybrid}
+                  onChange={e => { void handleHybridSearchChange(e.target.checked); }}
+                />
+                {t("settings.hybridSearch")}
+              </label>
+            )}
             {currentRagSetting && getRagDecisionConfig(plugin.settings) && (
               <label className="llm-hub-search-jev-toggle" title={t("settings.jevRagFilter.desc")}>
                 <input

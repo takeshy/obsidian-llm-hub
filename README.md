@@ -156,6 +156,8 @@ Reference files and variables by typing `@`:
 - `{content}` - Active note content
 - Vault notes and PDFs - Browse and insert as `[[vault-relative/path]]`
 
+Select text in a note and focus an empty chat input to insert `{selection}` automatically. Type your request after it, or delete it to leave the selection out. Hover over the highlighted `{selection}` to preview the first 48 characters of the selected text.
+
 > [!NOTE]
 > **How `{selection}` and `{content}` work:** When you switch from Markdown View to Chat View, the selection would normally be cleared due to focus change. To preserve your selection, the plugin captures it when switching views and highlights the selected area with a background color in the Markdown View. The `{selection}` option only appears in @ suggestions when text was selected.
 >
@@ -1022,7 +1024,7 @@ Use a pre-built index instead of syncing from the vault:
 
 #### Hybrid search (BM25 + vector + RRF)
 
-Enable **Hybrid search** separately for each RAG setting (off by default). It combines keyword and vector rankings using reciprocal rank fusion, then applies Top K. **Candidates per search** defaults to 30 per channel; RRF k defaults to 60. The cosine threshold applies only to vector candidates, so exact keyword matches can still appear below it. Fused scores are RRF scores, not cosine similarities.
+Enable **Hybrid search** separately for each RAG setting (off by default). In the RAG search tab, select an index and open the gear beside its name to change this setting. It combines keyword and vector rankings using reciprocal rank fusion, then applies Top K. **Candidates per search** defaults to 30 per channel; RRF k defaults to 60. The cosine threshold applies only to vector candidates, so exact keyword matches can still appear below it. Fused scores are RRF scores, not cosine similarities.
 
 The first hybrid search or enabled sync automatically creates `bm25.json` beside the existing index files using their stored text, without re-embedding. Subsequent syncs update added, changed, and deleted chunks. Combined and external indexes build their keyword index in memory and do not write to external directories. Disabling hybrid search keeps vector-only retrieval and skips BM25 cache I/O.
 

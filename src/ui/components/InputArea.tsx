@@ -16,7 +16,9 @@ import { useState, useRef, useEffect, type ClipboardEvent, type KeyboardEvent as
 
 import Eye from "lucide-react/dist/esm/icons/eye";
 
-import { Notice, Platform, type App } from "obsidian";
+import type { LlmHubPlugin } from "src/plugin";
+import { useChatSelection } from "./chat/useChatSelection";
+import { Notice, Platform } from "obsidian";
 import { isImageGenerationModel, type ModelInfo, type ModelType, type Attachment, type SlashCommand, type McpServerConfig, type SearchSelection, type VaultToolMode, type CodexReasoningEffort, type ReasoningEffort } from "src/types";
 import type { CodexModelOption } from "src/core/cliProvider";
 
@@ -38,6 +40,7 @@ interface BuiltInCommand {
 }
 
 interface InputAreaProps {
+  onSelectionHover: () => (() => void) | void;
   onSend: (content: string, attachments?: Attachment[], skillPath?: string) => void | Promise<void>;
   onStop?: () => void;
   isLoading: boolean;
@@ -88,8 +91,7 @@ interface InputAreaProps {
   messageCount?: number; // Number of messages (to enable/disable /compact)
   isCompacting?: boolean; // Whether compact is in progress
   vaultFiles: string[];
-  hasSelection: boolean;
-  app: App;
+  plugin: LlmHubPlugin;
 }
 
 export interface InputAreaHandle {
@@ -167,8 +169,8 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   messageCount = 0,
   isCompacting = false,
   vaultFiles,
-  hasSelection,
-  app,
+  plugin,
+  onSelectionHover,
 }, ref) {
   const [input, setInput] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
@@ -184,6 +186,8 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   const [mentionStartPos, setMentionStartPos] = useState(0);
   const [showVaultToolMenu, setShowVaultToolMenu] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { app } = plugin;
+  const { hasSelection, prefillSelection } = useChatSelection(plugin, textareaRef, setInput);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mentionAutocompleteRef = useRef<HTMLDivElement>(null);
   const vaultToolMenuRef = useRef<HTMLDivElement>(null);
@@ -718,8 +722,9 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
         </InputButtons>
 
         </>}
-      composer={<Composer classPrefix="llm-hub" textareaRef={textareaRef}
+      composer={<Composer classPrefix="llm-hub" textareaRef={textareaRef} onSelectionHover={onSelectionHover}
           textarea={{ value: input,
+          onFocus: prefillSelection,
           onChange: handleInputChange,
           onPaste: handleImagePaste,
           onKeyDown: handleKeyDown,

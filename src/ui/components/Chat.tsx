@@ -29,6 +29,7 @@ import Plus from "lucide-react/dist/esm/icons/plus";
 import History from "lucide-react/dist/esm/icons/history";
 
 import Lock from "lucide-react/dist/esm/icons/lock";
+import { showChatSelectionPreview } from "obsidian-llm-hub-common/chat";
 import type { LlmHubPlugin } from "src/plugin";
 import {
 	DEFAULT_CLI_CONFIG,
@@ -406,7 +407,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	// The file open in the editor and the skill that fits it. The skill is only
 	// offered on the empty chat; opening a file never switches it on.
 	const [editorFile, setEditorFile] = useState<{ file: TFile; skill: FileSkill } | null>(null);
-	const [hasSelection, setHasSelection] = useState(false);
+
 	const [cliConfig, setCliConfig] = useState(plugin.settings.cliConfig || DEFAULT_CLI_CONFIG);
 	const [decryptingChatId, setDecryptingChatId] = useState<string | null>(null);
 	const [decryptPassword, setDecryptPassword] = useState("");
@@ -836,13 +837,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		};
 	}, [plugin]);
 
-	// Update hasSelection and focus input when chat gains focus
+	// Focus the input when chat gains focus
 	useEffect(() => {
 		const handleLeafChange = () => {
 			// Small delay to let selection capture complete
 			window.setTimeout(() => {
-				const selection = plugin.getLastSelection();
-				setHasSelection(!!selection);
 				// Skip auto-focus on mobile - iOS doesn't allow programmatic focus without user interaction
 				if (!Platform.isMobile) {
 					inputAreaRef.current?.focus();
@@ -3658,6 +3657,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					<div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
 					<InputArea
 						ref={inputAreaRef}
+						onSelectionHover={() => showChatSelectionPreview(plugin.app, () => plugin.getLastSelection(), pendingExternalSelectionRef.current?.text)}
 						onSend={(content, attachments, skillPath) => {
 							void sendMessage(content, attachments, skillPath);
 						}}
@@ -3755,8 +3755,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						messageCount={messages.length}
 						isCompacting={isCompacting}
 						vaultFiles={vaultFiles}
-						hasSelection={hasSelection}
-						app={plugin.app}
+						plugin={plugin}
 					/>
 					</div>
 				</>
