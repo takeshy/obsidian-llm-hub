@@ -324,7 +324,7 @@ export interface RagSetting extends HybridSearchOptions {
   jevMode: JevRagMode;
   jevRerankCandidateK: number;
   jevRagFilterEnabled: boolean;  // Existing ON/OFF toggle; synchronized with jevMode === "rerank"
-  searchUntilFound: boolean;     // Check further scoring batches until a score >= 2 is found
+  searchUntilFound: boolean;     // Check further scoring batches until a score >= 2 (>= 1 for BM25 hits) is found
   embeddingBaseUrl: string;      // Embedding API URL (空 = Gemini default)
   embeddingApiKey: string;       // APIキー (空 = Gemini API key fallback)
   embeddingApiKeyConfigured?: boolean; // 別端末で設定済み (secretStorage利用時のみ)

@@ -990,6 +990,17 @@ export interface LocalRagResult {
 }
 
 /**
+ * "Search until found" threshold. The rubric scores keyword-only matches as 1,
+ * which is exactly what BM25 retrieves, so lexical hits (bm25/both) pass at 1.
+ */
+export function passesRagAnswerThreshold(result: LocalRagSearchResult): boolean {
+  const score = result.jevScore;
+  if (score === undefined) return false;
+  const lexical = result.retrievalSource === "bm25" || result.retrievalSource === "both";
+  return score >= (lexical ? 1 : 2);
+}
+
+/**
  * Raw chunk search against a local RAG index. `searchLocalRag` formats these
  * into a system-prompt block; the rag_search tool needs the chunks themselves.
  */
@@ -1044,7 +1055,7 @@ export async function searchLocalRagResults(
       // every remaining batch, and keep the original retrieval's first results.
       return candidates.slice(0, limit);
     }
-    const answers = ranked.filter(result => result.jevScore! >= 2);
+    const answers = ranked.filter(passesRagAnswerThreshold);
     if (answers.length) return answers.slice(0, limit);
   }
   return [];

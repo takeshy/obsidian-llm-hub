@@ -108,6 +108,20 @@ describe("Unified Jev reranking and search until score 2", () => {
     expect(await search(true)).toEqual([]); expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps BM25 hits (bm25/both) from a score of 1, while vector-only hits still need 2", async () => {
+    const [vector, bm25, both, weak] = candidates(4);
+    const all = [
+      { ...vector, retrievalSource: "vector" as const }, { ...bm25, retrievalSource: "bm25" as const },
+      { ...both, retrievalSource: "both" as const }, { ...weak, retrievalSource: "bm25" as const },
+    ];
+    vi.mocked(initLocalRagStore().search).mockResolvedValue(all);
+    request.mockImplementation(async () => scoreResponse([1.5, 1, 1.2, 0.99]));
+    expect(await searchLocalRagResults("test", "query", { ...enabled, topK: 4, jevRerankCandidateK: 4 }, "key",
+      undefined, undefined, undefined, settings, true))
+      .toEqual([{ ...all[2], jevScore: 1.2 }, { ...all[1], jevScore: 1 }]);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   it.each([0, 1])("stops on failure and returns original topK (completed batches: %s)", async completed => {
     const all = candidates(6); vi.mocked(initLocalRagStore().search).mockResolvedValue(all);
     request.mockImplementation(async () => request.mock.calls.length > completed
