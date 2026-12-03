@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getOpenCodeSessionId, openaiChatWithToolsStream, verifyApiProvider } from "./openaiProvider";
+import { getOpenCodeSessionId, openaiChatWithToolsStream, verifyApiProvider, verifyCustomApiProvider, verifyOpencodeGo } from "./openaiProvider";
 import type { StreamChunk, ToolDefinition } from "../types";
 
 const { createProxyFetchMock, createCompletion, openAiConstructor } = vi.hoisted(() => ({
@@ -328,6 +328,8 @@ describe("openaiChatWithToolsStream", () => {
 describe("verifyApiProvider", () => {
   beforeEach(() => {
     createProxyFetchMock.mockReset();
+    createCompletion.mockReset();
+    openAiConstructor.mockReset();
   });
 
   it("treats proxied non-2xx responses as verification failures", async () => {
@@ -347,5 +349,52 @@ describe("verifyApiProvider", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("HTTP 401 Unauthorized");
+  });
+
+  it.each(["https://gateway.test/api/", "https://gateway.test/api/v1/"])(
+    "verifies a manual model through chat when %s has no catalog", async (baseUrl) => {
+      const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+      createProxyFetchMock.mockReturnValue(fetch);
+      createCompletion.mockResolvedValue({ choices: [{ message: { role: "assistant", content: "OK" } }] });
+      const result = await verifyCustomApiProvider(baseUrl, "key", "vendor/model:suffix", "http://proxy", "localhost");
+
+      expect(result).toEqual({ success: true, models: [] });
+      expect(fetch).toHaveBeenCalledWith("https://gateway.test/api/v1/models", expect.anything());
+      expect(openAiConstructor).toHaveBeenCalledWith(expect.objectContaining({ baseURL: "https://gateway.test/api/v1", apiKey: "key", fetch }));
+      expect(createProxyFetchMock).toHaveBeenLastCalledWith("http://proxy", "localhost");
+      expect(createCompletion).toHaveBeenCalledWith(expect.objectContaining({ model: "vendor/model:suffix" }), { maxRetries: 0 });
+    },
+  );
+
+  it("uses the catalog when available and requires a manual ID for the fallback", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "discovered" }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    createProxyFetchMock.mockReturnValue(fetch);
+    expect(await verifyCustomApiProvider("https://gateway.test", "key", "manual", "http://proxy"))
+      .toEqual({ success: true, models: ["discovered"] });
+    expect((await verifyCustomApiProvider("https://gateway.test", "key", undefined, "http://proxy")).success).toBe(false);
+    expect(createCompletion).not.toHaveBeenCalled();
+  });
+
+  it("rejects a failed chat request or a response without a completion", async () => {
+    createProxyFetchMock.mockReturnValue(async () => new Response(null, { status: 404 }));
+    createCompletion.mockRejectedValueOnce(new Error("Unknown model")).mockResolvedValueOnce({ choices: [] });
+    const verify = () => verifyCustomApiProvider("https://gateway.test", "key", "manual", "http://proxy");
+    expect(await verify()).toEqual({ success: false, error: "Unknown model" });
+    expect((await verify()).success).toBe(false);
+  });
+
+  it("keeps the OpenCode Go catalog and its authenticated probe on the same v1 route", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "go-model" }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 400 }));
+    createProxyFetchMock.mockReturnValue(fetch);
+    expect(await verifyOpencodeGo("https://opencode.ai/zen/go/v1/", "key", "http://proxy"))
+      .toEqual({ success: true, models: ["go-model"] });
+    expect(fetch).toHaveBeenLastCalledWith("https://opencode.ai/zen/go/v1/chat/completions", expect.objectContaining({
+      headers: expect.objectContaining({ "x-opencode-session": "obsidian-llm-hub-verify" }),
+      body: JSON.stringify({ model: "go-model", messages: [] }),
+    }));
   });
 });

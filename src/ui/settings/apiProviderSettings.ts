@@ -2,7 +2,7 @@ import { Setting, Notice, Modal, Platform, ExtraButtonComponent } from "obsidian
 import { t } from "src/i18n";
 import type { ApiProviderConfig, ApiProviderType } from "src/types";
 import { KNOWN_PROVIDER_DEFAULTS } from "src/types";
-import { verifyApiProvider, verifyOpencodeGo } from "src/core/openaiProvider";
+import { verifyApiProvider, verifyCustomApiProvider, verifyOpencodeGo } from "src/core/openaiProvider";
 import { verifyAnthropicProvider } from "src/core/anthropicProvider";
 import { verifyGeminiProvider } from "src/core/gemini";
 import { addManualApiProviderModel, getApiProviderModelChoices, refreshApiProviderModels } from "./apiProviderModels";
@@ -323,13 +323,18 @@ class ApiProviderModal extends Modal {
               result = await verifyGeminiProvider(this.config.apiKey, this.proxyUrl, this.proxyBypass);
             } else if (this.config.type === "anthropic") {
               result = await verifyAnthropicProvider(this.config.baseUrl, this.config.apiKey, this.proxyUrl, this.proxyBypass);
+            } else if (this.config.type === "custom") {
+              const manualModel = this.config.enabledModels.find(model => this.config.manualModels?.includes(model))
+                ?? this.config.manualModels?.[0];
+              result = await verifyCustomApiProvider(this.config.baseUrl, this.config.apiKey, manualModel, this.proxyUrl, this.proxyBypass);
             } else {
               result = await verifyApiProvider(this.config.baseUrl, this.config.apiKey, this.proxyUrl, this.proxyBypass);
             }
             if (result.success) {
               this.config.verified = true;
               refreshApiProviderModels(this.config, result.models);
-              new Notice(t("settings.apiProviderVerified", { count: String(this.config.availableModels.length) }));
+              const count = new Set([...this.config.availableModels, ...(this.config.manualModels ?? [])]).size;
+              new Notice(t("settings.apiProviderVerified", { count: String(count) }));
               this.onOpen(); // Re-render with models
             } else {
               new Notice(t("settings.apiProviderVerifyFailed", { error: result.error || "Unknown error" }));

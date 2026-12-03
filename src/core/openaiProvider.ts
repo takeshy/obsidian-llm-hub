@@ -15,7 +15,7 @@ import { requestUrl } from "obsidian";
 import OpenAI from "openai";
 import type { Message, StreamChunk, ToolDefinition, GeneratedImage, WebSearchCitation, WebSearchSource, ReasoningEffort } from "../types";
 import { calculateCost } from "./modelPricing";
-import { buildOpenAiMessages, extractInlineToolCalls, parseThinkTags } from "obsidian-llm-hub-common/core";
+import { buildOpenAiMessages, extractInlineToolCalls, normalizeServerBaseUrl, parseThinkTags } from "obsidian-llm-hub-common/core";
 import { createProxyFetch, createNodeFetch } from "./proxyFetch";
 import { dedupeAttachments, getToolResultAttachments, withoutToolResultAttachments } from "./toolResultAttachments";
 import {
@@ -53,7 +53,7 @@ const OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go";
 const OPENCODE_USER_AGENT = "obsidian-llm-hub/1.0";
 
 function isOpenCodeGoUrl(baseUrl: string): boolean {
-  return baseUrl.replace(/\/+$/, "").toLowerCase() === OPENCODE_GO_BASE_URL;
+  return normalizeServerBaseUrl(baseUrl).toLowerCase() === OPENCODE_GO_BASE_URL;
 }
 
 function isMistralApiUrl(baseUrl: string): boolean {
@@ -165,7 +165,7 @@ export async function verifyOpencodeGo(
     return { success: false, error: "OpenCode Go returned no models" };
   }
 
-  const url = `${baseUrl.replace(/\/+$/, "")}/v1/chat/completions`;
+  const url = `${normalizeServerBaseUrl(baseUrl)}/v1/chat/completions`;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "Authorization": `Bearer ${apiKey}`,
@@ -228,7 +228,7 @@ export async function verifyApiProvider(
   additionalHeaders?: Record<string, string>,
 ): Promise<{ success: boolean; error?: string; models?: string[] }> {
   try {
-    const url = `${baseUrl.replace(/\/+$/, "")}/v1/models`;
+    const url = `${normalizeServerBaseUrl(baseUrl)}/v1/models`;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${apiKey}`,
@@ -260,6 +260,32 @@ export async function verifyApiProvider(
   }
 }
 
+export async function verifyCustomApiProvider(
+  baseUrl: string,
+  apiKey: string,
+  manualModel?: string,
+  proxyUrl?: string,
+  proxyBypass?: string,
+): Promise<{ success: boolean; error?: string; models?: string[] }> {
+  const catalog = await verifyApiProvider(baseUrl, apiKey, proxyUrl, proxyBypass);
+  if (catalog.success || !manualModel) return catalog;
+
+  try {
+    const client = createClient(baseUrl, apiKey, proxyUrl, proxyBypass);
+    const completion = await client.chat.completions.create({
+      model: manualModel,
+      messages: [{ role: "user", content: "Reply with OK." }],
+    }, { maxRetries: 0 });
+    if (!completion.choices?.[0]?.message) {
+      return { success: false, error: "Chat verification returned no message." };
+    }
+    // Manual IDs stay in manualModels so users can disable or remove them later.
+    return { success: true, models: [] };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 function createClient(
   baseUrl: string,
   apiKey: string,
@@ -270,7 +296,7 @@ function createClient(
   const sdkFetch = buildSdkFetch(proxyUrl, proxyBypass);
   return new OpenAI({
     apiKey,
-    baseURL: `${baseUrl.replace(/\/+$/, "")}/v1`,
+    baseURL: `${normalizeServerBaseUrl(baseUrl)}/v1`,
     dangerouslyAllowBrowser: true,
     ...(isOpenCodeGoUrl(baseUrl) && sessionId
       ? { defaultHeaders: getOpenCodeHeaders(sessionId) }
