@@ -158,7 +158,7 @@ export async function answerDashboardTimeline(plugin: LlmHubPlugin, request: Das
   // Skills work as in Chat: API models get the skill tools, while CLI and local
   // models are told to emit [READ_SKILL] / [RUN_WORKFLOW] / [RUN_SCRIPT] markers.
   const skills = await loadDashboardSkills(plugin.app, plugin.settings.skillsFolder, request.skills);
-  const markerMode = !isApiProviderModel(request.modelId as ModelType);
+  const markerMode = !isApiProviderModel(request.modelId);
   const systemPrompt = timelineAnswerSystemPrompt({
     vaultRead, ragContext, mcp: mcp !== null,
     skillPrompt: buildSkillSystemPrompt(skills, { cliMode: markerMode }), additionalInstructions: plugin.settings.systemPrompt,
