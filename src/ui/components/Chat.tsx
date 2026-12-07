@@ -100,6 +100,7 @@ import { formatError } from "obsidian-llm-hub-common/core";
 import {
 	accumulateStreamChunk,
 	createConfirmingToolExecutor,
+	chatNoteWriteConfirmation,
 	createStreamAccumulation,
 	pendingStatusFields,
 	runChatTurn,
@@ -307,6 +308,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		|| (isLocalLlmModel(initialModel) && !initialLocalLlmToolsCapable);
 	const initialGemma4Rag = initialModel.toLowerCase().includes("gemma-4")
 		&& (plugin.workspaceState.selectedRagSetting != null || plugin.workspaceState.webSearchEnabled === true);
+	const [chatWriteApproval, setChatWriteApproval] = useState(plugin.settings.chatWriteApproval);
 	const [vaultToolMode, setVaultToolMode] = useState<VaultToolMode>(
 		(isInitialVaultRestrictedCli || initialGemma4Rag) ? "none" : "all"
 	);
@@ -379,6 +381,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const currentSlashCommandRef = useRef<SlashCommand | null>(null);
 	// A slash command with confirmEdits off writes without asking.
 	const autoApplyEdits = () => currentSlashCommandRef.current?.confirmEdits === false;
+	const confirmWritesFor = (controller: AbortController) => chatNoteWriteConfirmation(
+		plugin.app, plugin.settings.chatWriteApproval, autoApplyEdits, () => controller.abort(),
+	);
 	const preSlashSettingsRef = useRef<{
 		model: ModelType;
 		ragSetting: string | null;
@@ -986,6 +991,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			}
 			// Sync MCP servers from settings
 			setMcpServers([...plugin.settings.mcpServers]);
+			setChatWriteApproval(plugin.settings.chatWriteApproval);
 			setVoiceChatSettings({ ...plugin.settings.voiceChat });
 		};
 		plugin.settingsEmitter.on("settings-updated", handleSettingsUpdated);
@@ -1594,7 +1600,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							ragSearchToolOffered = true;
 						}
 
-						const vaultExecutor = createToolExecutor(plugin.app);
+						const vaultExecutor = createToolExecutor(plugin.app, { beforeNoteWrite: confirmWritesFor(abortController) });
 						const codexToolExecutor = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
 							if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return ragSearchRunner.run(args);
 							if (name === READ_SKILL_TOOL_NAME) return executeReadSkillTool(plugin.app, cliLoadedSkills, args.skillName as string);
@@ -1624,6 +1630,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							plugin.app,
 							autoApplyEdits,
 							() => abortController.abort(),
+							plugin.settings.chatWriteApproval,
 						);
 						const existingBridge = capabilities.routed ? null : codexVaultMcpBridgeRef.current;
 						const bridge = existingBridge ?? new CodexVaultMcpBridge(codexTools, codexMutationTracking.executeToolCall);
@@ -2076,6 +2083,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 
 					const vaultExecutor = createToolExecutor(plugin.app, {
+						beforeNoteWrite: confirmWritesFor(abortController),
 						listNotesLimit: plugin.settings.listNotesLimit,
 						maxNoteChars: plugin.settings.maxNoteChars,
 						limitVaultToolScope: shouldLimitLlmVaultTools(currentModel),
@@ -2126,6 +2134,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						plugin.app,
 						autoApplyEdits,
 						() => abortController.abort(),
+						plugin.settings.chatWriteApproval,
 					);
 					if (!openCodeVaultMcpBridgeRef.current) {
 						openCodeVaultMcpBridgeRef.current = new CodexVaultMcpBridge(
@@ -2160,6 +2169,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const settings = plugin.settings;
 
 					const obsidianToolExecutor = createToolExecutor(plugin.app, {
+						beforeNoteWrite: confirmWritesFor(abortController),
 						listNotesLimit: settings.listNotesLimit,
 						maxNoteChars: settings.maxNoteChars,
 						limitVaultToolScope: shouldLimitLlmVaultTools(currentModel),
@@ -2227,7 +2237,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					};
 
 					const { executeToolCall, processedEdits, processedDeletes, processedRenames, pendingAdditionalRequest } =
-						createConfirmingToolExecutor(baseExecuteToolCall, plugin.app, autoApplyEdits, () => abortController.abort());
+						createConfirmingToolExecutor(baseExecuteToolCall, plugin.app, autoApplyEdits, () => abortController.abort(), plugin.settings.chatWriteApproval);
 					takeEditFeedback = () => {
 						const requestInfo = pendingAdditionalRequest.current;
 						pendingAdditionalRequest.current = null;
@@ -2601,6 +2611,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
 				let tools = [...capabilities.tools];
 				const obsidianToolExecutor = createToolExecutor(plugin.app, {
+					beforeNoteWrite: confirmWritesFor(abortController),
 					listNotesLimit: settings.listNotesLimit,
 					maxNoteChars: settings.maxNoteChars,
 					limitVaultToolScope: shouldLimitLlmVaultTools(currentModel),
@@ -2680,7 +2691,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				};
 
 				const { executeToolCall, processedEdits, processedDeletes, processedRenames, pendingAdditionalRequest } =
-					createConfirmingToolExecutor(baseExecuteToolCall, plugin.app, autoApplyEdits, () => abortController.abort());
+					createConfirmingToolExecutor(baseExecuteToolCall, plugin.app, autoApplyEdits, () => abortController.abort(), plugin.settings.chatWriteApproval);
 				takeEditFeedback = () => {
 					const requestInfo = pendingAdditionalRequest.current;
 					pendingAdditionalRequest.current = null;
@@ -2986,6 +2997,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Create context for tools (Obsidian tools only)
 					const obsidianToolExecutor = toolsEnabled
 						? createToolExecutor(plugin.app, {
+							beforeNoteWrite: confirmWritesFor(abortController),
 							listNotesLimit: settings.listNotesLimit,
 							maxNoteChars: settings.maxNoteChars,
 							limitVaultToolScope: shouldLimitLlmVaultTools(allowedModel),
@@ -3067,7 +3079,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// anything is written; the shared wrapper drives it and records what
 					// happened for the badges on the finished message.
 					const confirming = baseToolExecutor
-						? createConfirmingToolExecutor(baseToolExecutor, plugin.app, autoApplyEdits, () => abortController.abort())
+						? createConfirmingToolExecutor(baseToolExecutor, plugin.app, autoApplyEdits, () => abortController.abort(), plugin.settings.chatWriteApproval)
 						: null;
 					const toolExecutor = confirming?.executeToolCall;
 					const processedEdits = confirming?.processedEdits ?? [];
@@ -3705,6 +3717,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							refreshRagConfig(revision => revision + 1);
 						}}
 						onSearchSelectionChange={handleSearchSelectionChange}
+						chatWriteApproval={chatWriteApproval}
+						writeTargetFolders={shouldLimitLlmVaultTools(currentModel) ? plugin.settings.cloudVaultToolAllowedFolders : undefined}
+						onWriteApprovalChange={approval => {
+						  setChatWriteApproval(approval);
+						  plugin.settings.chatWriteApproval = approval;
+						  void plugin.saveSettings();
+						}}
 						vaultToolMode={vaultToolMode}
 						onVaultToolModeChange={handleVaultToolModeChange}
 						vaultToolModeOnlyNone={isVaultToolRestrictedCliMode}

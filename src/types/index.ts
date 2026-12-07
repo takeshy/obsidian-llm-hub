@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_WRITE_APPROVAL, type ChatWriteApproval } from "obsidian-llm-hub-common/core";
 import { DEFAULT_HYBRID_SEARCH, type HybridSearchOptions } from "obsidian-llm-hub-common/core";
 import type { WebSearchSettings } from "../core/webSearchMode";
 import { DEFAULT_WEB_SEARCH_SETTINGS } from "obsidian-llm-hub-common/core";
@@ -201,6 +202,7 @@ export interface LlmHubSettings {
   functionCallWarningThreshold: number; // 残りこの回数で警告
   listNotesLimit: number;             // listNotesのデフォルト件数制限
   maxNoteChars: number;               // ノート読み込み時の最大文字数
+  chatWriteApproval: ChatWriteApproval;
   cloudVaultToolAllowedFolders: string[]; // Empty = LLM vault tools can access the whole vault
 
   // Edit history settings
@@ -855,6 +857,7 @@ export const DEFAULT_SETTINGS: LlmHubSettings = {
   functionCallWarningThreshold: 5,
   listNotesLimit: 50,
   maxNoteChars: 20000,
+  chatWriteApproval: DEFAULT_CHAT_WRITE_APPROVAL,
   cloudVaultToolAllowedFolders: [],
   // Edit history
   editHistory: DEFAULT_EDIT_HISTORY_SETTINGS,

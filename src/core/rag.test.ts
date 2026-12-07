@@ -17,8 +17,9 @@ import {
 import { normalizeExternalRagIndex } from "./localRagStorage";
 
 // Vitest hoists the Obsidian API mock, so keep it at top level.
-vi.mock("obsidian", async () => {
+vi.mock("obsidian", async (importOriginal) => {
   return {
+    ...(await importOriginal<typeof import("obsidian")>()),
     App: class {},
     TFile: class { path = ""; name = ""; extension = ""; basename = ""; },
     requestUrl: async (options: { url: string; method: string; headers?: Record<string, string>; body?: string }) => {
