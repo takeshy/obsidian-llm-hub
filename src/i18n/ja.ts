@@ -259,8 +259,8 @@ export const ja: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "スコア閾値",
-  "settings.scoreThreshold.desc": "結果に含める最低類似度スコア (0.0-1.0)。0 = フィルタなし",
+  "settings.scoreThreshold": "ベクトル類似度の下限",
+  "settings.scoreThreshold.desc": "ベクトル検索では、コサイン類似度が指定値を超える候補を採用します。ハイブリッド検索ではキーワード一致（BM25）も加え、結果には統合順位のスコア（RRF）を表示します。",
   "settings.jevRagFilter": "判定モデルでRAG結果を並べ替える",
   "settings.jevRagFilter.desc": "判定モデルで関連度を0〜3点で採点し、候補を並べ替えます。Chat・Workflow・Discordでも適用されます。新規インデックスでは既定オフです。",
   "settings.jevRagFilter.requiresKey": "Jev APIキーを入力するか、OpenRouterを使うを選んでOpenRouterのAPIキーを設定してください。",
@@ -522,7 +522,6 @@ export const ja: Record<string, string> = {
   "search.pdfMode": "PDF結果",
   "search.helpTitle": "パラメータヘルプ",
   "search.helpTopK": "Top K — 並べ替え後に返す検索結果の上限件数です。",
-  "search.helpScoreThreshold": "最低スコア — 類似度の最低スコア（0.0〜1.0）。この値未満の結果は除外されます。",
   "search.helpExt": "Ext. — 結果をフィルタするファイル拡張子（カンマ区切り、例：md, pdf）。空欄は全ファイル対象。",
   "search.helpChunkSize": "チャンクサイズ — インデックス作成時のテキストチャンクあたりの文字数。大きいほど文脈を保持しますが精度が下がる場合があります。",
   "search.helpChunkOverlap": "チャンクオーバーラップ — 隣接チャンク間の重複文字数。チャンク境界の文脈保持に役立ちます。",

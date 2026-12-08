@@ -129,8 +129,8 @@ export const it: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "Similarità vettoriale minima",
+  "settings.scoreThreshold.desc": "La ricerca vettoriale include i risultati con una similarità coseno superiore a questo valore. La ricerca ibrida aggiunge le corrispondenze per parola chiave (BM25) e mostra il punteggio della classifica combinata (RRF).",
 
   // Settings - RAG Store
   "settings.localEmbeddingModel": "Embedding model",
@@ -376,7 +376,6 @@ export const it: Record<string, string> = {
   "search.pdfMode": "Risultati PDF",
   "search.helpTitle": "Aiuto parametri",
   "search.helpTopK": "Top K — numero massimo di risultati dopo l’ordinamento.",
-  "search.helpScoreThreshold": "Punteggio minimo — Punteggio di similarità minimo (0.0–1.0). I risultati inferiori vengono esclusi.",
   "search.helpExt": "Ext. — Estensioni file separate da virgola per filtrare (es. md, pdf). Vuoto = tutti i file.",
   "search.helpChunkSize": "Dimensione chunk — Numero di caratteri per blocco di testo durante l'indicizzazione. Blocchi più grandi mantengono più contesto ma possono ridurre la precisione.",
   "search.helpChunkOverlap": "Sovrapposizione chunk — Numero di caratteri sovrapposti tra blocchi adiacenti. Aiuta a preservare il contesto ai confini.",

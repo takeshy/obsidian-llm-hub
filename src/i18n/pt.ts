@@ -129,8 +129,8 @@ export const pt: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "Similaridade vetorial mínima",
+  "settings.scoreThreshold.desc": "A busca vetorial inclui resultados cuja similaridade de cosseno supera este valor. A busca híbrida também inclui correspondências por palavra-chave (BM25) e exibe a pontuação da classificação combinada (RRF).",
 
   // Settings - RAG Store
   "settings.localEmbeddingModel": "Embedding model",
@@ -376,7 +376,6 @@ export const pt: Record<string, string> = {
   "search.pdfMode": "Resultados PDF",
   "search.helpTitle": "Ajuda de parametros",
   "search.helpTopK": "Top K — máximo de resultados após a ordenação.",
-  "search.helpScoreThreshold": "Pontuacao minima — Pontuacao de similaridade minima (0.0–1.0). Resultados abaixo sao excluidos.",
   "search.helpExt": "Ext. — Extensoes de arquivo separadas por virgulas para filtrar (ex. md, pdf). Vazio = todos os arquivos.",
   "search.helpChunkSize": "Tamanho do fragmento — Numero de caracteres por fragmento de texto ao indexar. Fragmentos maiores retêm mais contexto, mas podem reduzir a precisão.",
   "search.helpChunkOverlap": "Sobreposição de fragmentos — Numero de caracteres sobrepostos entre fragmentos adjacentes. Ajuda a preservar o contexto nos limites.",

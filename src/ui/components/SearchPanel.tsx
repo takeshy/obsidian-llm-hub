@@ -40,7 +40,7 @@ class SearchHelpModal extends Modal {
       "search.helpTopK",
       "search.helpJev",
       "search.helpSearchUntilFound",
-      "search.helpScoreThreshold",
+      "settings.scoreThreshold.desc",
       "search.helpExt",
       "search.helpChunkSize",
       "search.helpChunkOverlap",
@@ -1042,8 +1042,8 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
               {t("search.searchUntilFound")}
             </label>
           )}
-          <label className="llm-hub-search-param-label">
-            {t("search.scoreThreshold")}:
+          <label className="llm-hub-search-param-label" title={t("settings.scoreThreshold.desc")}>
+            {t("settings.scoreThreshold")}:
             <input
               type="number"
               min={0}

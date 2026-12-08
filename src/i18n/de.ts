@@ -129,8 +129,8 @@ export const de: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "Minimale Vektorähnlichkeit",
+  "settings.scoreThreshold.desc": "Die Vektorsuche berücksichtigt Treffer mit einer Kosinusähnlichkeit über diesem Wert. Die Hybridsuche ergänzt Schlüsselworttreffer (BM25) und zeigt den kombinierten Rangwert (RRF) an.",
 
   // Settings - RAG Store
   "settings.localEmbeddingModel": "Embedding model",
@@ -376,7 +376,6 @@ export const de: Record<string, string> = {
   "search.pdfMode": "PDF-Ergebnisse",
   "search.helpTitle": "Parameterhilfe",
   "search.helpTopK": "Top K — maximale Ergebniszahl nach der Sortierung.",
-  "search.helpScoreThreshold": "Mindestpunktzahl — Minimale Ähnlichkeitspunktzahl (0,0–1,0). Ergebnisse unterhalb werden ausgeschlossen.",
   "search.helpExt": "Ext. — Kommagetrennte Dateierweiterungen zum Filtern (z.B. md, pdf). Leer = alle Dateien.",
   "search.helpChunkSize": "Chunk-Größe — Zeichenanzahl pro Textchunk bei der Indexierung. Größere Chunks behalten mehr Kontext, können aber die Präzision verringern.",
   "search.helpChunkOverlap": "Chunk-Überlappung — Anzahl überlappender Zeichen zwischen benachbarten Chunks. Hilft, Kontext an Chunk-Grenzen zu bewahren.",

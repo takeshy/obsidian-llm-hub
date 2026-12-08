@@ -261,8 +261,8 @@ export const en = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "Min vector similarity",
+  "settings.scoreThreshold.desc": "Vector search includes candidates whose cosine similarity exceeds this value. Hybrid search also includes keyword matches (BM25) and displays the combined ranking score (RRF).",
   "settings.jevRagFilter": "Rerank RAG results with the decision model",
   "settings.jevRagFilter.desc": "Use the decision model to score relevance from 0 to 3 and reorder candidates. Also applies in chat, workflows, and Discord. Off by default for new indexes.",
   "settings.jevRagFilter.requiresKey": "Enter a Jev API key, or select OpenRouter and configure its API key first.",
@@ -526,7 +526,6 @@ export const en = {
   "search.pdfMode": "PDF results",
   "search.helpTitle": "Parameter help",
   "search.helpTopK": "Top K — maximum results returned after ranking.",
-  "search.helpScoreThreshold": "Min score — Minimum similarity score (0.0–1.0). Results below this threshold are excluded.",
   "search.helpExt": "Ext. — Comma-separated file extensions to filter results (e.g., md, pdf). Empty means all files.",
   "search.helpChunkSize": "Chunk size — number of characters per text chunk when indexing. Larger chunks retain more context but may reduce precision.",
   "search.helpChunkOverlap": "Chunk overlap — number of overlapping characters between adjacent chunks. Helps preserve context at chunk boundaries.",

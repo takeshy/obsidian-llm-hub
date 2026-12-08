@@ -129,8 +129,8 @@ export const ko: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "최소 벡터 유사도",
+  "settings.scoreThreshold.desc": "벡터 검색은 코사인 유사도가 이 값보다 높은 후보를 포함합니다. 하이브리드 검색은 키워드 일치 결과(BM25)도 포함하며 통합 순위 점수(RRF)를 표시합니다.",
 
   // Settings - RAG Store
   "settings.localEmbeddingModel": "Embedding model",
@@ -376,7 +376,6 @@ export const ko: Record<string, string> = {
   "search.pdfMode": "PDF 결과",
   "search.helpTitle": "매개변수 도움말",
   "search.helpTopK": "Top K — 정렬 후 반환할 최대 결과 수입니다.",
-  "search.helpScoreThreshold": "최소 점수 — 최소 유사도 점수 (0.0–1.0). 이 값 미만의 결과는 제외됩니다.",
   "search.helpExt": "Ext. — 결과를 필터링할 파일 확장자 (쉼표 구분, 예: md, pdf). 비어 있으면 모든 파일.",
   "search.helpChunkSize": "청크 크기 — 인덱싱 시 텍스트 청크당 문자 수. 클수록 더 많은 맥락을 유지하지만 정밀도가 떨어질 수 있습니다.",
   "search.helpChunkOverlap": "청크 오버랩 — 인접 청크 간 겹치는 문자 수. 청크 경계에서 맥락을 유지하는 데 도움이 됩니다.",

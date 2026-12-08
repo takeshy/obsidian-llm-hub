@@ -129,8 +129,8 @@ export const zh: Record<string, string> = {
   // Settings - Slash command modal
 
   // Settings - RAG
-  "settings.scoreThreshold": "Score threshold",
-  "settings.scoreThreshold.desc": "Minimum similarity score (0.0-1.0) to include in results. 0 = no filtering",
+  "settings.scoreThreshold": "最低向量相似度",
+  "settings.scoreThreshold.desc": "向量搜索会选取余弦相似度高于此值的候选结果。混合搜索还会纳入关键词匹配结果（BM25），并显示综合排名分数（RRF）。",
 
   // Settings - RAG Store
   "settings.localEmbeddingModel": "Embedding model",
@@ -376,7 +376,6 @@ export const zh: Record<string, string> = {
   "search.pdfMode": "PDF 结果",
   "search.helpTitle": "参数帮助",
   "search.helpTopK": "Top K — 排序后返回结果的数量上限。",
-  "search.helpScoreThreshold": "最低分数 — 最低相似度分数（0.0–1.0）。低于此值的结果将被排除。",
   "search.helpExt": "Ext. — 用逗号分隔的文件扩展名过滤结果（如 md, pdf）。为空表示所有文件。",
   "search.helpChunkSize": "分块大小 — 索引时每个文本块的字符数。较大的块保留更多上下文，但可能降低精度。",
   "search.helpChunkOverlap": "分块重叠 — 相邻块之间的重叠字符数。有助于在块边界保留上下文。",
