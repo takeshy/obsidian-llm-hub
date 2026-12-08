@@ -81,6 +81,8 @@ In **Settings → RAG evaluation**, choose a **Decision model** and turn on **Se
 
 Turn on **Auto-approve note creation and edits** in that menu to skip write confirmations in chat. The initial target, **Any**, covers all locations allowed by the Vault tools. Select a file to limit approval to that file, or a folder to include its subfolders. The input shows the active target, and the selection carries over to the next chat. Deleting, moving, and renaming notes still require confirmation.
 
+Turn off **Open file after applying** in the Vault tools menu to keep your current note in view during AI edits. The edit confirmation dialog shares this setting. It defaults to on.
+
 <img src="docs/images/vault.png" width="501" alt="Vault menu with four access modes, automatic tool selection enabled, read-aloud and past message count">
 
 Routing sends the message, short excerpts from up to two previous messages, attachment names and types, candidate descriptions and optional OKF indexes to the decision service. This also applies when chatting with a local model or CLI and may incur API charges. Typing directly in the Claude terminal bypasses the chat composer and its routing. CLI-native tools are managed by the CLI. If the decision service is unavailable, chat uses the enabled selection.
