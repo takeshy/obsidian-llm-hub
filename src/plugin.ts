@@ -2,7 +2,7 @@ import { DEFAULT_WEB_SEARCH_SETTINGS } from "obsidian-llm-hub-common/core";
 import { configureMcpClientInfo, configureMcpStdioClient } from "obsidian-llm-hub-common/mcp";
 import { configureAgentPluginBase } from "obsidian-llm-hub-common/skills";
 import { handleCommandNode } from "src/workflow/handlers/command";
-import { handleMcpNode } from "src/workflow/handlers/mcp";
+import { runWorkflowMcpNode } from "obsidian-llm-hub-common/workflow";
 import { handleRagSyncNode } from "src/workflow/handlers/ragSync";
 import { handleShellNode } from "src/workflow/handlers/shell";
 import { setMcpApprovalHandler, sameMcpConnection } from "./core/mcpApproval";
@@ -358,7 +358,7 @@ export class LlmHubPlugin extends Plugin {
       streamChat: (request) => streamWorkflowChat(this, request),
       runCommandNode: ({ node, context, app, callbacks, traceId, abortSignal }) =>
         handleCommandNode(node, context, app, this, callbacks, traceId, abortSignal),
-      runMcpNode: ({ node, context, app }) => handleMcpNode(node, context, app, this),
+      runMcpNode: runWorkflowMcpNode,
       runDecisionNode: request => handleDecisionNode(request, this),
       runShellNode: ({ node, context, app }) => handleShellNode(node, context, app),
       runRagSyncNode: ({ node, context, app }) => handleRagSyncNode(node, context, app, this),

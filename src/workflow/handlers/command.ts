@@ -200,8 +200,18 @@ export async function handleCommandNode(
     }
   }
   const shouldLimitLlmVaultTools = !isCliModel;
+  const attachments = attachmentsFromVariables(node.properties["attachments"], context.variables);
+  const userMessage = {
+    role: "user" as const,
+    content: prompt,
+    timestamp: Date.now(),
+    ...(attachments.length ? { attachments } : {}),
+  };
 
   if (isCliModel) {
+    if (model === "codex-cli" && attachments.length) {
+      throw new Error("Codex CLI workflow commands cannot send file attachments. Select a vision-capable API or local model.");
+    }
     // Use persistent CLI session (shared across workflow nodes)
     const providerName = (model === "codex-cli" ? "codex-cli" : "antigravity-cli") as import("../../types").ChatProvider;
 
@@ -229,15 +239,6 @@ export async function handleCommandNode(
       context.persistentCliSessions.set(providerName, session);
     }
 
-    // Build messages
-    const messages = [
-      {
-        role: "user" as const,
-        content: prompt,
-        timestamp: Date.now(),
-      },
-    ];
-
     // Execute CLI call
     const genId = tracing.generationStart(traceId ?? null, "cli-command", {
       model,
@@ -249,7 +250,7 @@ export async function handleCommandNode(
     const cliStartTime = Date.now();
 
     try {
-      for await (const chunk of session.sendMessage(prompt, messages, "", abortSignal)) {
+      for await (const chunk of session.sendMessage(prompt, [userMessage], "", abortSignal)) {
         if (chunk.type === "text") {
           fullResponse += chunk.content;
         } else if (chunk.type === "error") {
@@ -294,13 +295,9 @@ export async function handleCommandNode(
       throw new Error(`Local LLM "${model}" is not configured or not verified. Set it up in settings.`);
     }
 
-    const messages = [
-      {
-        role: "user" as const,
-        content: prompt,
-        timestamp: Date.now(),
-      },
-    ];
+    if (llmConfig.framework === "opencode" && attachments.length) {
+      throw new Error("OpenCode workflow commands cannot send file attachments. Select a vision-capable API or local model.");
+    }
 
     const genId = tracing.generationStart(traceId ?? null, "local-llm-command", {
       model,
@@ -311,7 +308,7 @@ export async function handleCommandNode(
     const localStartTime = Date.now();
     let fullResponse = "";
     try {
-      for await (const chunk of localLlmChatStream(llmConfig, messages, "", abortSignal)) {
+      for await (const chunk of localLlmChatStream(llmConfig, [userMessage], "", abortSignal)) {
         if (chunk.type === "text") {
           fullResponse += chunk.content ?? "";
         } else if (chunk.type === "error") {
@@ -443,10 +440,8 @@ export async function handleCommandNode(
       const apiToolExecutor = wrapToolExecutorWithAutoApply(baseApiToolExecutor, app);
 
       const apiMessages = [{
-        role: "user" as const,
-        content: prompt,
-        timestamp: Date.now(),
-        ...(apiRagAttachments.length > 0 ? { attachments: apiRagAttachments } : {}),
+        ...userMessage,
+        ...(apiRagAttachments.length ? { attachments: [...attachments, ...apiRagAttachments] } : {}),
       }];
 
       let apiFullResponse = "";
@@ -569,17 +564,10 @@ export async function handleCommandNode(
   }
   client.setModel(model);
 
-  // Attachments named by the node's property; text files are already in the prompt.
-  const attachments = attachmentsFromVariables(node.properties["attachments"], context.variables);
-
-  // Build messages
-  const allAttachments = [...attachments, ...localRagMediaAttachments];
   const messages = [
     {
-      role: "user" as const,
-      content: prompt,
-      timestamp: Date.now(),
-      attachments: allAttachments.length > 0 ? allAttachments : undefined,
+      ...userMessage,
+      ...(localRagMediaAttachments.length ? { attachments: [...attachments, ...localRagMediaAttachments] } : {}),
     },
   ];
 

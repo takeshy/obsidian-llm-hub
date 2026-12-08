@@ -179,7 +179,7 @@ The mixed-question pattern is also illustrated in the user's
 
 `shell` runs a local system command with `command`, optional `args` (JSON array), `cwd`, `timeout`, `env`, `throwOnError`, `saveTo` (stdout), `saveStderrTo`, and `saveExitCodeTo`. Warn users that shell nodes execute arbitrary commands on the local system with the user's permissions.
 
-`mcp` connects to an MCP server given directly by its `url` property and calls `tool` with optional `args` and `headers`. It does not use the MCP servers configured in plugin settings; those are used by the `command` node's `mcpServers` property.
+The HTTP `mcp` node calls `tool` at `url` with optional JSON `args` and `headers`. Use `saveTo` for returned text and `saveImageTo` for returned images. For example, set `saveImageTo: photo`, then set `attachments: photo` on a `command` node with a vision model and a fixed prompt. The command receives every image in the response in order. To create one note per image, request one image per loop iteration and pass the command's text output to a `note` node. To save files without calling a model, set `saveFileTo: files` on the MCP node and follow it with `file-save`, `source: files`, and `path: Exports/`. This writes inline audio/images, embedded text/binary resources, and linked resources to the chosen folder. A single file also accepts an explicit output path. Existing destination files are overwritten.
 
 `obsidian-command` runs an Obsidian command by command ID and is useful for operations such as encryption workflows.
 
