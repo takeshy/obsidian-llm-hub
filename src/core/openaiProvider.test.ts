@@ -358,13 +358,23 @@ describe("verifyApiProvider", () => {
       createCompletion.mockResolvedValue({ choices: [{ message: { role: "assistant", content: "OK" } }] });
       const result = await verifyCustomApiProvider(baseUrl, "key", "vendor/model:suffix", "http://proxy", "localhost");
 
-      expect(result).toEqual({ success: true, models: [] });
+      expect(result).toEqual({ success: true });
       expect(fetch).toHaveBeenCalledWith("https://gateway.test/api/v1/models", expect.anything());
       expect(openAiConstructor).toHaveBeenCalledWith(expect.objectContaining({ baseURL: "https://gateway.test/api/v1", apiKey: "key", fetch }));
       expect(createProxyFetchMock).toHaveBeenLastCalledWith("http://proxy", "localhost");
       expect(createCompletion).toHaveBeenCalledWith(expect.objectContaining({ model: "vendor/model:suffix" }), { maxRetries: 0 });
     },
   );
+
+  it("requires a successful manual chat probe when a custom catalog is empty", async () => {
+    createProxyFetchMock.mockReturnValue(async () => Response.json({ data: [] }));
+    const verify = (model?: string) => verifyCustomApiProvider("https://gateway.test", "key", model, "http://proxy");
+    expect((await verify()).success).toBe(false);
+    expect(createCompletion).not.toHaveBeenCalled();
+    createCompletion.mockRejectedValueOnce(new Error("Unknown model")).mockResolvedValueOnce({ choices: [{ message: { content: "OK" } }] });
+    expect(await verify("missing")).toEqual({ success: false, error: "Unknown model" });
+    expect(await verify("enabled")).toEqual({ success: true });
+  });
 
   it("uses the catalog when available and requires a manual ID for the fallback", async () => {
     const fetch = vi.fn()

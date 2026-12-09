@@ -21,9 +21,8 @@ export function addManualApiProviderModel(config: ApiProviderConfig, value: stri
 }
 
 export function refreshApiProviderModels(config: ApiProviderConfig, models?: string[]): void {
-  config.availableModels = models ? [...models] : [];
-  if (models) {
-    const retainedModels = new Set([...models, ...(config.manualModels ?? [])]);
-    config.enabledModels = config.enabledModels.filter(model => retainedModels.has(model));
-  }
+  if (!models) return;
+  config.availableModels = [...models];
+  const retainedModels = new Set([...models, ...(config.manualModels ?? [])]);
+  config.enabledModels = config.enabledModels.filter(model => retainedModels.has(model));
 }

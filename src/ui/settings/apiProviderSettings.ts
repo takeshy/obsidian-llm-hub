@@ -324,9 +324,11 @@ class ApiProviderModal extends Modal {
             } else if (this.config.type === "anthropic") {
               result = await verifyAnthropicProvider(this.config.baseUrl, this.config.apiKey, this.proxyUrl, this.proxyBypass);
             } else if (this.config.type === "custom") {
-              const manualModel = this.config.enabledModels.find(model => this.config.manualModels?.includes(model))
-                ?? this.config.manualModels?.[0];
-              result = await verifyCustomApiProvider(this.config.baseUrl, this.config.apiKey, manualModel, this.proxyUrl, this.proxyBypass);
+              const manualModel = this.config.enabledModels.find(model => this.config.manualModels?.includes(model));
+              const { baseUrl, apiKey } = this.config;
+              result = await verifyCustomApiProvider(baseUrl, apiKey, manualModel, this.proxyUrl, this.proxyBypass);
+              if (this.config.type !== "custom" || this.config.baseUrl !== baseUrl || this.config.apiKey !== apiKey) return;
+              if (result.success && !result.models && manualModel && !this.config.enabledModels.includes(manualModel)) return;
             } else {
               result = await verifyApiProvider(this.config.baseUrl, this.config.apiKey, this.proxyUrl, this.proxyBypass);
             }

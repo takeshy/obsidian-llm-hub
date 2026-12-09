@@ -268,7 +268,12 @@ export async function verifyCustomApiProvider(
   proxyBypass?: string,
 ): Promise<{ success: boolean; error?: string; models?: string[] }> {
   const catalog = await verifyApiProvider(baseUrl, apiKey, proxyUrl, proxyBypass);
-  if (catalog.success || !manualModel) return catalog;
+  if (catalog.success && catalog.models?.length) return catalog;
+  if (!manualModel) {
+    return catalog.success
+      ? { success: false, error: "No models returned. Enable a manual model ID to verify this provider." }
+      : catalog;
+  }
 
   try {
     const client = createClient(baseUrl, apiKey, proxyUrl, proxyBypass);
@@ -279,8 +284,8 @@ export async function verifyCustomApiProvider(
     if (!completion.choices?.[0]?.message) {
       return { success: false, error: "Chat verification returned no message." };
     }
-    // Manual IDs stay in manualModels so users can disable or remove them later.
-    return { success: true, models: [] };
+    // Only the chat endpoint was verified. No catalog was fetched to refresh.
+    return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

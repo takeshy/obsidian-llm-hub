@@ -71,6 +71,14 @@ describe("manually added API models", () => {
     expect(getApiProviderModelChoices(config)).toEqual(["vendor/model:floor"]);
   });
 
+  it("preserves the saved catalog and enabled models when verification only probed chat", () => {
+    const config = provider({ manualModels: ["disabled", "manual"], enabledModels: ["vendor/model", "manual"] });
+    refreshApiProviderModels(config, undefined);
+    expect(config.availableModels).toEqual(["vendor/model"]);
+    expect(config.enabledModels).toEqual(["vendor/model", "manual"]);
+    expect(config.manualModels).toEqual(["disabled", "manual"]);
+  });
+
   it("preserves enabled manual entries while pruning retired discovered models", () => {
     const config = provider();
     addManualApiProviderModel(config, "vendor/model:nitro");
