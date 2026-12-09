@@ -326,6 +326,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const {
 		isLoading,
 		setIsLoading,
+		streamingMcpImages,
+		setStreamingMcpImages,
 		streamingContent,
 		setStreamingContent,
 		streamingThinking,
@@ -870,7 +872,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			}
 		}, liveCall?.started ? 0 : 150);
 		return () => window.clearTimeout(timer);
-	}, [messages, streamingContent, liveCall?.started]);
+	}, [messages, streamingMcpImages, streamingContent, liveCall?.started]);
 
 	// Handle iOS keyboard visibility using focus events
 	const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -1383,7 +1385,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	 * value: `messages` has to be the history as it stands when the send begins.
 	 */
 	const chatTurnUi = (): ChatTurnUi => ({
-		messages, setMessages, setIsLoading, setStreamingContent, setStreamingThinking,
+		messages, setMessages, setIsLoading, setStreamingContent, setStreamingThinking, setStreamingMcpImages,
 		abortControllerRef, createStreamSession,
 		describeError: buildErrorMessage,
 	});
@@ -2093,10 +2095,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const executeOpenCodeTool = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
 						if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return ragSearchRunner.run(args);
 						if (name.startsWith("mcp_") && openCodeMcpToolExecutor) {
-							const mcpResult = await openCodeMcpToolExecutor.execute(name, args);
-							if (mcpResult.mcpApp) llmMcpApps.push(mcpResult.mcpApp);
-							if (mcpResult.error) return { error: mcpResult.error };
-							return { result: mcpResult.result };
+							const { mcpApp, ...modelResult } = await openCodeMcpToolExecutor.execute(name, args);
+							turn.addMcpImages(modelResult.attachments);
+							if (mcpApp) llmMcpApps.push(mcpApp);
+							return modelResult;
 						}
 						if (name === "run_skill_workflow" && openCodeSkillWorkflowMap.size > 0) {
 							return runSkillWorkflow(
@@ -2209,10 +2211,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return await ragSearchRunner.run(args);
 						if (name === READ_SKILL_TOOL_NAME) return await executeReadSkillTool(plugin.app, llmLoadedSkills, args.skillName as string);
 						if (name.startsWith("mcp_") && mcpToolExecutor) {
-							const mcpResult = await mcpToolExecutor.execute(name, args);
-							if (mcpResult.mcpApp) llmMcpApps.push(mcpResult.mcpApp);
-							if (mcpResult.error) return { error: mcpResult.error };
-							return { result: mcpResult.result };
+							const { mcpApp, ...modelResult } = await mcpToolExecutor.execute(name, args);
+							turn.addMcpImages(modelResult.attachments);
+							if (mcpApp) llmMcpApps.push(mcpApp);
+							return modelResult;
 						}
 						if (name === "run_skill_workflow" && llmSkillWorkflowMap.size > 0) {
 							return await runSkillWorkflow(plugin.app, args.workflowId as string, args.variables as string | undefined, llmSkillWorkflowMap, {
@@ -2663,10 +2665,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return await ragSearchRunner.run(args);
 					if (name === READ_SKILL_TOOL_NAME) return await executeReadSkillTool(plugin.app, apiLoadedSkills, args.skillName as string);
 					if (name.startsWith("mcp_") && mcpToolExecutor) {
-						const mcpResult = await mcpToolExecutor.execute(name, args);
-						if (mcpResult.mcpApp) apiMcpApps.push(mcpResult.mcpApp);
-						if (mcpResult.error) return { error: mcpResult.error };
-						return { result: mcpResult.result };
+						const { mcpApp, ...modelResult } = await mcpToolExecutor.execute(name, args);
+						turn.addMcpImages(modelResult.attachments);
+						if (mcpApp) apiMcpApps.push(mcpApp);
+						return modelResult;
 					}
 					if (name === "run_skill_workflow" && apiSkillWorkflowMap.size > 0) {
 						return await runSkillWorkflow(plugin.app, args.workflowId as string, args.variables as string | undefined, apiSkillWorkflowMap, {
@@ -3021,16 +3023,14 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							if (name === READ_SKILL_TOOL_NAME) return await executeReadSkillTool(plugin.app, loadedSkillsList, args.skillName as string);
 							// MCP tools start with "mcp_"
 							if (name.startsWith("mcp_") && mcpToolExecutor) {
-								const mcpResult = await mcpToolExecutor.execute(name, args);
+								const { mcpApp, ...modelResult } = await mcpToolExecutor.execute(name, args);
+								turn.addMcpImages(modelResult.attachments);
 								// Collect MCP App info if available
-								if (mcpResult.mcpApp) {
-									collectedMcpApps.push(mcpResult.mcpApp);
+								if (mcpApp) {
+									collectedMcpApps.push(mcpApp);
 								}
 								// Return result in expected format for compatibility
-								if (mcpResult.error) {
-									return { error: mcpResult.error };
-								}
-								return { result: mcpResult.result };
+								return modelResult;
 							}
 							// Skill workflow tool
 							if (name === "run_skill_workflow" && skillWorkflowMap.size > 0) {
@@ -3647,6 +3647,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					<MessageList
 						ref={messagesContainerRef}
 						messages={messages}
+						streamingMcpImages={streamingMcpImages}
 						streamingContent={streamingContent}
 						streamingThinking={streamingThinking}
 						isLoading={isLoading}

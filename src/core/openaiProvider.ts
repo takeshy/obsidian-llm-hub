@@ -15,7 +15,7 @@ import { requestUrl } from "obsidian";
 import OpenAI from "openai";
 import type { Message, StreamChunk, ToolDefinition, GeneratedImage, WebSearchCitation, WebSearchSource, ReasoningEffort } from "../types";
 import { calculateCost } from "./modelPricing";
-import { buildOpenAiMessages, extractInlineToolCalls, normalizeServerBaseUrl, parseThinkTags } from "obsidian-llm-hub-common/core";
+import { buildOpenAiMessages, openAiAttachmentPart, extractInlineToolCalls, normalizeServerBaseUrl, parseThinkTags } from "obsidian-llm-hub-common/core";
 import { createProxyFetch, createNodeFetch } from "./proxyFetch";
 import { dedupeAttachments, getToolResultAttachments, withoutToolResultAttachments } from "./toolResultAttachments";
 import {
@@ -760,16 +760,15 @@ async function* openaiResponsesStream(
       }
     }
 
-    const toolAttachmentItems: OpenAI.Responses.ResponseInputItem[] = dedupeAttachments(roundAttachments)
-      .map(attachment => ({
-        type: "message",
+    const toolAttachmentItems = dedupeAttachments(roundAttachments).map((attachment): OpenAI.Responses.ResponseInputItem => {
+      const part = openAiAttachmentPart(attachment);
+      return {
         role: "user",
-        content: [{
-          type: "input_file",
-          filename: attachment.name,
-          file_data: `data:${attachment.mimeType};base64,${attachment.data}`,
-        }],
-      }) as unknown as OpenAI.Responses.ResponseInputItem);
+        content: [part.type === "image_url"
+          ? { type: "input_image", detail: "auto", image_url: part.image_url.url }
+          : { type: "input_file", ...part.file }],
+      };
+    });
 
     if (continuationProvider === "openai" && completedResponse.id) {
       previousResponseId = completedResponse.id;
@@ -1109,13 +1108,7 @@ export async function* openaiChatWithToolsStream(
     if (roundFiles.length > 0) {
       conversationMessages.push({
         role: "user",
-        content: roundFiles.map(attachment => ({
-          type: "file" as const,
-          file: {
-            filename: attachment.name,
-            file_data: `data:${attachment.mimeType};base64,${attachment.data}`,
-          },
-        })),
+        content: roundFiles.map(openAiAttachmentPart),
       } as unknown as OpenAI.ChatCompletionMessageParam);
     }
   }

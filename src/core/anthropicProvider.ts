@@ -81,6 +81,17 @@ export async function verifyAnthropicProvider(
   }
 }
 
+function imageBlock(att: Attachment): Anthropic.ImageBlockParam {
+  return {
+    type: "image",
+    source: {
+      type: "base64",
+      media_type: att.mimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+      data: att.data,
+    },
+  };
+}
+
 /**
  * Build Anthropic message content with multimodal support
  */
@@ -102,14 +113,7 @@ function buildContent(
 
   for (const att of multimodal) {
     if (att.type === "image") {
-      parts.push({
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: att.mimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
-          data: att.data,
-        },
-      });
+      parts.push(imageBlock(att));
     } else if (att.type === "pdf") {
       parts.push({
         type: "document",
@@ -415,7 +419,7 @@ export async function* anthropicChatWithToolsStream(
             tool_use_id: tu.id,
             content: resultStr,
           });
-          roundAttachments.push(...getToolResultAttachments(result).filter(a => a.type === "pdf"));
+          roundAttachments.push(...getToolResultAttachments(result).filter(a => a.type === "pdf" || a.type === "image"));
         } catch (error) {
           const errMsg = error instanceof Error ? error.message : String(error);
           toolResults.push({
@@ -427,8 +431,8 @@ export async function* anthropicChatWithToolsStream(
         }
       }
 
-      const toolDocuments: Anthropic.ContentBlockParam[] = dedupeAttachments(roundAttachments)
-        .map(attachment => ({
+      const toolMedia: Anthropic.ContentBlockParam[] = dedupeAttachments(roundAttachments)
+        .map(attachment => attachment.type === "image" ? imageBlock(attachment) : ({
           type: "document" as const,
           source: {
             type: "base64" as const,
@@ -440,13 +444,13 @@ export async function* anthropicChatWithToolsStream(
 
       const resultTurn: Anthropic.MessageParam = {
         role: "user",
-        content: [...toolResults, ...toolDocuments],
+        content: [...toolResults, ...toolMedia],
       };
       conversationMessages.push(resultTurn);
       // Documents belong to this round only: replaying their base64 through the
       // saved continuation would bloat the chat file and re-upload every turn.
       continuationMessages.push(
-        toolDocuments.length > 0 ? { role: "user", content: toolResults } : resultTurn,
+        toolMedia.length > 0 ? { role: "user", content: toolResults } : resultTurn,
       );
   }
 

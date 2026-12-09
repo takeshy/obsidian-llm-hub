@@ -80,6 +80,18 @@ describe("CodexVaultMcpBridge", () => {
     );
   });
 
+  it("forwards MCP image blocks and keeps their bytes out of the text and observer", async () => {
+    const image = { name: "photo.png", type: "image", mimeType: "image/png", data: "UE5H" };
+    const bridge = new CodexVaultMcpBridge([tool], vi.fn().mockResolvedValue({ result: "caption", attachments: [image] }));
+    const observer = vi.fn();
+    bridge.setToolCallObserver(observer);
+    expect(await bridge.handleRequest({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: tool.name, arguments: {} } })).toEqual({
+      content: [{ type: "text", text: '{"result":"caption"}' }, { type: "image", mimeType: "image/png", data: "UE5H" }],
+      structuredContent: { result: "caption" },
+    });
+    expect(observer).toHaveBeenCalledWith(tool.name, {}, { result: "caption" });
+  });
+
   it("rejects tools that were not explicitly exposed", async () => {
     const execute = vi.fn();
     const bridge = new CodexVaultMcpBridge([tool], execute);

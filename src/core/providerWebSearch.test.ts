@@ -616,3 +616,52 @@ describe("search mode routing with retained external keys", () => {
     expect(requestUrl).not.toHaveBeenCalled();
   });
 });
+
+describe("MCP image results in the next chat request", () => {
+  const messages: Message[] = [{ role: "user", content: "Describe the image", timestamp: 1 }];
+  const image = { type: "image", name: "photo.png", mimeType: "image/png", data: "UE5H" };
+  const execute = async () => ({ result: "Caption", attachments: [image] });
+
+  it("sends a native image in OpenAI Chat Completions", async () => {
+    mocks.openAiChatCreate.mockReset()
+      .mockResolvedValueOnce(asyncEvents([{ choices: [{ delta: { tool_calls: [
+        { index: 0, id: "photo", function: { name: tool.name, arguments: "{}" } },
+      ] } }] }]))
+      .mockResolvedValueOnce(asyncEvents([{ choices: [{ delta: { content: "answer" }, finish_reason: "stop" }] }]));
+    const chunks = await collect(openaiChatWithToolsStream("https://gateway.example/v1", "key", "vision", messages, [tool], "", execute));
+    expect(mocks.openAiChatCreate.mock.calls[1][0].messages.slice(-2)).toEqual([
+      { role: "tool", tool_call_id: "photo", content: '{"result":"Caption"}' },
+      { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,UE5H" } }] },
+    ]);
+    expect(JSON.stringify(chunks)).not.toContain(image.data);
+  });
+
+  it("sends input_image in OpenAI Responses and keeps bytes out of saved continuation", async () => {
+    const call = { type: "function_call", call_id: "photo", name: tool.name, arguments: "{}" };
+    mocks.openAiResponsesStream.mockReset().mockReturnValueOnce(asyncEvents([
+      { type: "response.output_item.done", item: call },
+      { type: "response.completed", response: { id: "first", output: [call] } },
+    ])).mockReturnValueOnce(asyncEvents([{ type: "response.completed", response: { id: "final", output: [] } }]));
+    const chunks = await collect(openaiChatWithToolsStream("https://api.openai.com", "key", "gpt-5.4", messages, [tool], "", execute, undefined, true));
+    expect(mocks.openAiResponsesStream.mock.calls[1][0].input).toEqual([
+      { type: "function_call_output", call_id: "photo", output: '{"result":"Caption"}' },
+      { role: "user", content: [{ type: "input_image", detail: "auto", image_url: "data:image/png;base64,UE5H" }] },
+    ]);
+    expect(JSON.stringify(chunks)).not.toContain(image.data);
+  });
+
+  it("sends an Anthropic image after the tool results", async () => {
+    const call = { type: "tool_use", id: "photo", name: tool.name, input: {} };
+    const first = { content: [call], usage: {}, stop_reason: "tool_use" };
+    const final = { content: [{ type: "text", text: "answer" }], usage: {}, stop_reason: "end_turn" };
+    mocks.anthropicStream.mockReset()
+      .mockReturnValueOnce({ ...asyncEvents([{ type: "content_block_stop", index: 0 }]), currentMessage: first, finalMessage: async () => first })
+      .mockReturnValueOnce({ ...asyncEvents([]), currentMessage: final, finalMessage: async () => final });
+    const chunks = await collect(anthropicChatWithToolsStream("https://api.anthropic.com", "key", "claude-model", messages, [tool], "", execute));
+    expect(mocks.anthropicStream.mock.calls[1][0].messages.at(-1)).toEqual({ role: "user", content: [
+      { type: "tool_result", tool_use_id: "photo", content: '{"result":"Caption"}' },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "UE5H" } },
+    ] });
+    expect(JSON.stringify(chunks)).not.toContain(image.data);
+  });
+});

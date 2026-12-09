@@ -425,12 +425,11 @@ export async function handleCommandNode(
 
       const baseApiToolExecutor = async (name: string, args: Record<string, unknown>) => {
         if (name.startsWith("mcp_") && apiMcpToolExecutor) {
-          const mcpResult = await apiMcpToolExecutor.execute(name, args);
-          if (mcpResult.mcpApp && promptCallbacks?.showMcpApp) {
-            await promptCallbacks.showMcpApp(mcpResult.mcpApp);
+          const { mcpApp, ...modelResult } = await apiMcpToolExecutor.execute(name, args);
+          if (mcpApp && promptCallbacks?.showMcpApp) {
+            await promptCallbacks.showMcpApp(mcpApp);
           }
-          if (mcpResult.error) return { error: mcpResult.error };
-          return { result: mcpResult.result };
+          return modelResult;
         }
         if (name === "execute_javascript") {
           return await handleExecuteJavascriptTool(args);
@@ -630,18 +629,15 @@ export async function handleCommandNode(
       const baseToolExecutor = async (name: string, args: Record<string, unknown>) => {
         // MCP tools start with "mcp_"
         if (name.startsWith("mcp_") && mcpToolExecutor) {
-          const mcpResult = await mcpToolExecutor.execute(name, args);
+          const { mcpApp, ...modelResult } = await mcpToolExecutor.execute(name, args);
           // Show MCP App UI if available and collect the info
-          if (mcpResult.mcpApp) {
-            collectedMcpAppInfo = mcpResult.mcpApp;
+          if (mcpApp) {
+            collectedMcpAppInfo = mcpApp;
             if (promptCallbacks?.showMcpApp) {
-              await promptCallbacks.showMcpApp(mcpResult.mcpApp);
+              await promptCallbacks.showMcpApp(mcpApp);
             }
           }
-          if (mcpResult.error) {
-            return { error: mcpResult.error };
-          }
-          return { result: mcpResult.result };
+          return modelResult;
         }
         // JavaScript sandbox tool
         if (name === "execute_javascript") {
@@ -667,18 +663,15 @@ export async function handleCommandNode(
             return await handleExecuteJavascriptTool(args);
           }
           if (mcpToolExecutor) {
-            const mcpResult = await mcpToolExecutor.execute(name, args);
+            const { mcpApp, ...modelResult } = await mcpToolExecutor.execute(name, args);
             // Show MCP App UI if available and collect the info
-            if (mcpResult.mcpApp) {
-              collectedMcpAppInfo = mcpResult.mcpApp;
+            if (mcpApp) {
+              collectedMcpAppInfo = mcpApp;
               if (promptCallbacks?.showMcpApp) {
-                await promptCallbacks.showMcpApp(mcpResult.mcpApp);
+                await promptCallbacks.showMcpApp(mcpApp);
               }
             }
-            if (mcpResult.error) {
-              return { error: mcpResult.error };
-            }
-            return { result: mcpResult.result };
+            return modelResult;
           }
           return { error: `Unknown tool: ${name}` };
         };

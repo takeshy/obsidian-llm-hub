@@ -1,4 +1,5 @@
 import type { IncomingMessage, Server, ServerResponse } from "http";
+import { getToolResultAttachments } from "./toolResultAttachments";
 import type { ToolDefinition } from "src/types";
 import { getNodeModule } from "./cliProvider";
 import { RAG_SEARCH_TOOL_NAME } from "./ragSearchTool";
@@ -134,12 +135,23 @@ export class CodexVaultMcpBridge {
       }
       try {
         const result = await this.executeTool(name, args);
-        this.observeToolCall?.(name, args, result);
+        const images = getToolResultAttachments(result).filter(a => a.type === "image");
+        // Image bytes travel in MCP image blocks. Keep other tool payloads compatible.
+        const output = { ...result };
+        if (images.length) {
+          const remaining = getToolResultAttachments(result).filter(a => a.type !== "image");
+          if (remaining.length) output.attachments = remaining;
+          else delete output.attachments;
+        }
+        this.observeToolCall?.(name, args, output);
         const isError = result.success === false || typeof result.error === "string";
         console.warn("[LLM Hub Codex MCP] tool result", { name, isError });
         return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          structuredContent: result,
+          content: [
+            { type: "text", text: JSON.stringify(output) },
+            ...images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })),
+          ],
+          structuredContent: output,
           ...(isError ? { isError: true } : {}),
         };
       } catch (error) {
