@@ -1,7 +1,6 @@
 import { getRagDecisionConfig, type RagDecisionSettings } from "./ragDecision";
 import { ChunkBm25Index, collectHybridCandidates, normalizeHybridSearchOptions, type HybridSearchOptions, type RagRetrievalSource } from "obsidian-llm-hub-common/core";
 import { type App, TFile, htmlToMarkdown } from "obsidian";
-import { PDFDocument } from "pdf-lib";
 import {
   generateEmbeddings,
   generateGeminiNativeEmbeddings,
@@ -30,7 +29,7 @@ import { getJevRagMode } from "./jevRagFilter";
 import { rerankRagResultsWithJev } from "./jevRagRerank";
 import { renderRagImage, renderRagPdfImages } from "./ragPdfImages";
 // PDF text extraction and page-label mapping are shared.
-import { extractPdfText, extractPdfTextWithOffsets, computePdfPageLabel } from "obsidian-llm-hub-common/vault";
+import { extractPdfText, extractPdfTextWithOffsets, computePdfPageLabel, withPdfPageSource, slicePdfPages } from "obsidian-llm-hub-common/vault";
 
 const MAX_CHANGED_FILES_PER_SYNC = 50;
 const SCAN_YIELD_INTERVAL = 25;
@@ -161,8 +160,8 @@ export interface LocalRagStatus {
 }
 
 // Convert ArrayBuffer to base64 (chunk-based to avoid O(n^2) string concatenation)
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
+function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const CHUNK = 8192;
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -434,33 +433,30 @@ class LocalRagStore {
             }
 
             const buffer = await app.vault.readBinary(file);
-            const pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
-            const totalPages = pdfDoc.getPageCount();
             const maxPages = normalizedPdfChunkPages;
             let embedded = 0;
+            await withPdfPageSource(new Uint8Array(buffer), async source => {
+              const totalPages = source.totalPages;
+              for (let start = 0; start < totalPages; start += maxPages) {
+                const end = Math.min(start + maxPages, totalPages);
+                const chunkBytes = await source.extract(start + 1, end);
+                const chunkBase64 = arrayBufferToBase64(chunkBytes);
 
-            for (let start = 0; start < totalPages; start += maxPages) {
-              const end = Math.min(start + maxPages, totalPages);
-              const chunkDoc = await PDFDocument.create();
-              const pages = await chunkDoc.copyPages(pdfDoc, Array.from({ length: end - start }, (_, i) => start + i));
-              for (const page of pages) chunkDoc.addPage(page);
-              const chunkBytes = await chunkDoc.save();
-              const chunkBase64 = arrayBufferToBase64(chunkBytes.buffer as ArrayBuffer);
+                const embeddings = await generateGeminiNativeEmbeddings(
+                  [{ inlineData: { mimeType: "application/pdf", data: chunkBase64 } }],
+                  apiKey, model, undefined, proxyUrl, proxyBypass,
+                );
 
-              const embeddings = await generateGeminiNativeEmbeddings(
-                [{ inlineData: { mimeType: "application/pdf", data: chunkBase64 } }],
-                apiKey, model, undefined, proxyUrl, proxyBypass,
-              );
-
-              if (embeddings.length > 0 && embeddings[0].length > 0) {
-                dimension = embeddings[0].length;
-                const pageLabel = `pages ${start + 1}-${end} of ${totalPages}`;
-                const label = `[Pdf: ${file.name} (${pageLabel})]`;
-                newMeta.push({ filePath: file.path, chunkIndex: start, text: label, contentType: "pdf", pageLabel });
-                newVectorParts.push(new Float32Array(embeddings[0]));
-                embedded++;
+                if (embeddings.length > 0 && embeddings[0].length > 0) {
+                  dimension = embeddings[0].length;
+                  const pageLabel = `pages ${start + 1}-${end} of ${totalPages}`;
+                  const label = `[Pdf: ${file.name} (${pageLabel})]`;
+                  newMeta.push({ filePath: file.path, chunkIndex: start, text: label, contentType: "pdf", pageLabel });
+                  newVectorParts.push(new Float32Array(embeddings[0]));
+                  embedded++;
+                }
               }
-            }
+            });
 
             if (embedded > 0) {
               result.embedded++;
@@ -1163,20 +1159,12 @@ export async function loadRagMediaAttachments(
         const pageRange = parsePageLabel(ref.pageLabel);
         if (pageRange) {
           try {
-            const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-            const chunkDoc = await PDFDocument.create();
-            const indices = Array.from(
-              { length: pageRange.endPage - pageRange.startPage + 1 },
-              (_, i) => pageRange.startPage - 1 + i  // Convert 1-based to 0-based
-            ).filter(i => i < pdfDoc.getPageCount());
-            const pages = await chunkDoc.copyPages(pdfDoc, indices);
-            for (const page of pages) chunkDoc.addPage(page);
-            const extractedBytes = await chunkDoc.save();
+            const { bytes: extractedBytes } = await slicePdfPages(pdfBytes, pageRange.startPage, pageRange.endPage);
             attachments.push({
               name: fileName,
               type: "pdf",
               mimeType: "application/pdf",
-              data: arrayBufferToBase64(extractedBytes.buffer as ArrayBuffer),
+              data: arrayBufferToBase64(extractedBytes),
             });
           } catch (pdfErr) {
             // PDF page extraction failed (e.g. encrypted PDF) — skip attachment
@@ -1293,21 +1281,13 @@ export async function extractPdfPages(
     fileName = file.name;
   }
 
-  const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-  const chunkDoc = await PDFDocument.create();
-  const indices = Array.from(
-    { length: pageRange.endPage - pageRange.startPage + 1 },
-    (_, i) => pageRange.startPage - 1 + i,
-  ).filter(i => i < pdfDoc.getPageCount());
-  const pages = await chunkDoc.copyPages(pdfDoc, indices);
-  for (const page of pages) chunkDoc.addPage(page);
-  const extractedBytes = await chunkDoc.save();
+  const { bytes: extractedBytes } = await slicePdfPages(pdfBytes, pageRange.startPage, pageRange.endPage);
 
   return {
     name: `${fileName} (${pageLabel})`,
     type: "pdf",
     mimeType: "application/pdf",
-    data: arrayBufferToBase64(extractedBytes.buffer as ArrayBuffer),
+    data: arrayBufferToBase64(extractedBytes),
   };
 }
 
