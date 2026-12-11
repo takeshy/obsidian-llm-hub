@@ -9,7 +9,6 @@ export interface LiveOptions extends LiveFileAccess {
   model: string; voice: string; instructions: string; language: "ja" | "en";
   inputDeviceId?: string; outputDeviceId?: string;
   thinkingLevel?: GeminiLiveThinkingLevel;
-  webSearch?: boolean;
 }
 export interface LiveConnectionConfig { apiKey: string; proxyUrl?: string; proxyBypass?: string }
 export interface LiveCallbacks {

@@ -55,6 +55,12 @@ describe("Live authentication", () => {
     expect(setup.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name)).toEqual(["rag_search"]);
   });
 
+  it("offers external search in an OpenAI call with Vault and RAG disabled", async () => {
+    request.mockResolvedValueOnce(Response.json({ value: "ek_search" })).mockResolvedValueOnce(new Response("answer-sdp"));
+    await createOpenAILiveAnswer({ ...options, fileAccess: false, ragEnabled: false, webSearch: "brave" }, "offer-sdp", connection, new AbortController().signal);
+    expect(JSON.parse(request.mock.calls[0][1].body).session.tools).toEqual([expect.objectContaining({ name: "web_search", type: "function" })]);
+  });
+
   it("uses the configured HTTP proxy for session setup", async () => {
     request.mockResolvedValue(Response.json({ name: "auth_tokens/test" }));
     await createGeminiLiveToken(options, { ...connection, proxyUrl: "http://proxy:8080", proxyBypass: "localhost" }, new AbortController().signal);

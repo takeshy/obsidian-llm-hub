@@ -116,12 +116,14 @@ Talk directly with **Gemini** or **OpenAI** by voice. Live has its own provider,
 3. Choose chat context, Vault reading, Vault writing, and a RAG index independently using the options below.
 4. Click **Start conversation**. Setup closes and the existing chat sidebar shows the transcript as you speak. Use the controls below the messages to **Mute** / **Unmute**, **Stop**, or **End conversation**.
 
+![OpenAI call settings with vault writing enabled and auto-approval scoped to the work/ folder](docs/images/llm_live.png)
+
 | Option | What it enables |
 |--------|-----------------|
-| **Use the current chat as conversation context** | Include the last 20 text messages, up to 40,000 characters. |
-| **Read and search vault files (read-only)** | Read and search notes within **LLM vault tool folders**, including unsaved text in the current Markdown editor. |
-| **Create and append to vault notes** | Dictate into new or existing Markdown notes in the allowed folders. Off by default. |
-| **Web search (Google)** | Enable Google Search in Gemini Live. The transcript stays in the call. Off by default. |
+| **Chat context** | Include the last 20 text messages, up to 40,000 characters. |
+| **Read vault notes** | Read and search notes within **LLM vault tool folders**, including unsaved text in the current Markdown editor. |
+| **Write vault notes** | Create notes, append dictation, or edit existing passages in the allowed folders. Off by default. Set auto-approval and its target here or in chat. Other writes show the chat diff dialog. |
+| **Web search** | Choose Tavily or Brave Search for either voice provider using the keys saved in Settings → Web search. Google Search is available for Gemini and keeps the transcript in the call. Search is off by default. |
 | **RAG** | Search the selected index with its existing Top K and Jev settings. **Works even when Vault file access is off.** Choose **Do not use** to disable RAG. The Vault tool folder list does not filter indexed results. |
 
 Use **Stop** to release the microphone and playback, then **Call settings** to change provider/model/voice, audio devices, or search options before restarting. **End conversation** / **Return to chat** restores the text composer with your draft intact so you can continue by text. Partial speech updates existing chat messages; history is checkpointed during the call and saved when it ends. Normal chat history and encryption settings apply; automatic history off means no automatic disk save. Finish the call before starting or loading a different chat.

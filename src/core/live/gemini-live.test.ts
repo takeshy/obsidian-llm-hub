@@ -117,16 +117,19 @@ test("Gemini Live waits for setup, streams PCM with an ephemeral token, mutes an
 
 test.for([
   { model: extendedModel, fileAccess: true, ragEnabled: false },
+  { model: extendedModel, webSearch: "tavily", thinkingLevel: "MEDIUM" },
+  { model: "gemini-3.8-live", webSearch: "brave" },
   { model: extendedModel, fileAccess: false, ragEnabled: true, thinkingLevel: "MEDIUM" },
-  { model: extendedModel, fileAccess: true, writeAccess: true, ragEnabled: true, webSearch: true, thinkingLevel: "HIGH" },
+  { model: extendedModel, fileAccess: true, writeAccess: true, ragEnabled: true, webSearch: "google", thinkingLevel: "HIGH" },
   { model: "gemini-3.8-live", fileAccess: true, ragEnabled: true, thinkingLevel: "HIGH" },
   { model: "gemini-3.1-flash-live-preview", fileAccess: true, ragEnabled: true, thinkingLevel: "MEDIUM" },
 ] satisfies Partial<LiveOptions>[])("Gemini sends matching tool setup for $model (Vault: $fileAccess, RAG: $ragEnabled)", async (access, t) => {
   const f = fixture(t, undefined, undefined, access);
   const declarations = liveToolDefinitions(access).map(declaration => ({ ...declaration }));
   assert.ok(declarations.length);
-  assert.equal(declarations.some(tool => tool.name === "read_note"), access.fileAccess);
-  assert.equal(declarations.some(tool => tool.name === "rag_search"), access.ragEnabled);
+  assert.equal(declarations.some(tool => tool.name === "web_search"), access.webSearch === "tavily" || access.webSearch === "brave");
+  assert.equal(declarations.some(tool => tool.name === "read_note"), !!access.fileAccess);
+  assert.equal(declarations.some(tool => tool.name === "rag_search"), !!access.ragEnabled);
   await f.connect();
   const tokenSetup = JSON.parse(requestToken.mock.calls[0][1]!.body as string).bidiGenerateContentSetup;
   const socketSetup = JSON.parse(f.sockets[0].sent[0]).setup;
@@ -138,13 +141,13 @@ test.for([
     { functionDeclarations: access.model === extendedModel
       ? declarations.map(tool => ({ ...tool, behavior: "NON_BLOCKING" }))
       : declarations },
-    ...(access.webSearch ? [{ googleSearch: {} }] : []),
+    ...(access.webSearch === "google" ? [{ googleSearch: {} }] : []),
   ]);
   assert.deepEqual(liveToolDefinitions(access), declarations);
 });
 
 test("Gemini offers Google Search independently of Vault and RAG", async t => {
-  const f = fixture(t, undefined, undefined, { webSearch: true });
+  const f = fixture(t, undefined, undefined, { webSearch: "google" });
   await f.connect();
   const tokenSetup = JSON.parse(requestToken.mock.calls[0][1]!.body as string).bidiGenerateContentSetup;
   const socketSetup = JSON.parse(f.sockets[0].sent[0]).setup;

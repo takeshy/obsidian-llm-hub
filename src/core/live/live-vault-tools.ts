@@ -1,5 +1,7 @@
 import { MarkdownView, type App } from "obsidian";
-import { isFileAllowedForVaultTools, isPathInAllowedVaultFolders, normalizeVaultScopePath } from "obsidian-llm-hub-common/core";
+import { searchWeb, isFileAllowedForVaultTools, isLiveNoteWrite } from "obsidian-llm-hub-common/core";
+import { writeLiveNote } from "obsidian-llm-hub-common/vault";
+import { createWebSearchTransport } from "../externalWebSearch";
 import { createToolExecutor } from "src/vault/toolExecutor";
 import type { LlmHubSettings, Message, RagSetting } from "src/types";
 import { searchLocalRagResults } from "../localRagStore";
@@ -28,55 +30,6 @@ function ragErrorMessage(error: unknown, setting: RagSetting, settings: LlmHubSe
   return message.slice(0, 1000);
 }
 
-async function writeLiveNote(app: App, call: LiveToolCall, folders: string[], maxChars: number, signal: AbortSignal) {
-  const { path, content } = call.args;
-  if (typeof content !== "string" || !content.trim()) return { error: "Provide text to save." };
-  if (content.length > maxChars) return { error: `Text exceeds the ${maxChars} character limit.` };
-
-  const create = call.name === "create_note";
-  let notePath: string;
-  if (path === undefined && !create) {
-    const view = app.workspace.getMostRecentLeaf()?.view;
-    const currentFile = view instanceof MarkdownView ? view.file : app.workspace.getActiveFile();
-    if (!currentFile) return { error: "Open a Markdown note or specify its Vault-relative path." };
-    notePath = currentFile.path;
-  } else {
-    const normalized = typeof path === "string" ? normalizeVaultScopePath(path) : null;
-    if (!normalized || /[:\p{Cc}]/u.test(normalized)) return { error: "Provide a valid Vault-relative Markdown path." };
-    notePath = /\.[^/]+$/.test(normalized) ? normalized : `${normalized}.md`;
-  }
-  if (!notePath.toLowerCase().endsWith(".md")) return { error: "Live can write Markdown notes only." };
-  if (!isPathInAllowedVaultFolders(notePath, folders)) return { error: "Access denied: the note is outside the allowed Vault folders." };
-
-  signal.throwIfAborted();
-  if (create) {
-    const file = await app.vault.create(notePath, content);
-    return { success: true, path: file.path };
-  }
-
-  const file = app.vault.getFileByPath(notePath);
-  if (!file) return { error: "The Markdown note was not found at that path." };
-  const editorView = app.workspace.getLeavesOfType("markdown").map(leaf => leaf.view).find(
-    (view): view is MarkdownView => view instanceof MarkdownView && view.file === file,
-  );
-  const suffix = (existing: string) => existing && !existing.endsWith("\n") ? `\n${content}` : content;
-  if (editorView) {
-    const { editor } = editorView;
-    const line = editor.lastLine();
-    const lastLine = editor.getLine(line);
-    editor.replaceRange(suffix(lastLine), { line, ch: lastLine.length });
-  } else {
-    await app.vault.process(file, existing => {
-      signal.throwIfAborted();
-      if (!file.path.toLowerCase().endsWith(".md") || !isFileAllowedForVaultTools(file, folders)) {
-        throw new Error("The Markdown note is outside the allowed Vault folders.");
-      }
-      return existing + suffix(existing);
-    });
-  }
-  return { success: true, path: file.path };
-}
-
 /** Dedicated runner scoped to the enabled Live tools and Vault folders. */
 export function createLiveVaultToolRunner(app: App, settings: LlmHubSettings, access: LiveFileAccess, rag?: LiveRagSelection) {
   const allowed = new Set(liveToolDefinitions(access).map(tool => tool.name));
@@ -90,7 +43,17 @@ export function createLiveVaultToolRunner(app: App, settings: LlmHubSettings, ac
   return async (call: LiveToolCall, signal: AbortSignal): Promise<unknown> => {
     signal.throwIfAborted();
     if (!allowed.has(call.name)) return { error: "This tool is unavailable in Live." };
-    if (call.name === "create_note" || call.name === "append_to_note") return writeLiveNote(app, call, folders, maxChars, signal);
+    if (isLiveNoteWrite(call.name)) {
+      return writeLiveNote(app, call.name, call.args, {
+        getAllowedFolders: () => settings.cloudVaultToolAllowedFolders, approval: settings.chatWriteApproval, maxChars, signal,
+      });
+    }
+    if (call.name === "web_search" && (access.webSearch === "tavily" || access.webSearch === "brave")) {
+      const transport = createWebSearchTransport(settings.proxyUrl, settings.proxyBypass, signal);
+      const results = await searchWeb({ ...settings.webSearch, provider: access.webSearch }, call.args.query, transport);
+      signal.throwIfAborted();
+      return { results };
+    }
     let result: unknown;
     let resultCount: number | undefined;
     if (call.name === "read_current_file") {

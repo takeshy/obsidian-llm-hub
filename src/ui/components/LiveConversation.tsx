@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
+import { Mic, MicOff, PhoneOff, RefreshCw, Settings2, X } from "lucide-react";
 import { canRenderGoogleSearchSuggestions, GoogleSearchSuggestions } from "obsidian-llm-hub-common";
 import type { LlmHubPlugin } from "src/plugin";
 import type { ApiProviderConfig, Message } from "src/types";
@@ -9,7 +9,9 @@ import { GeminiLiveSession } from "src/core/live/gemini-live";
 import { OpenAILiveSession, LIVE_MODELS, LIVE_VOICES } from "src/core/live/openai-live";
 import { EXTENDED_THINKING_MODEL, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "src/core/live/gemini-live-config";
 import { getLiveProvider, type GeminiLiveThinkingLevel, type LiveSession, type LiveState, type LiveTranscript } from "src/core/live/live-session";
-import { liveToolInstructions } from "src/core/live/live-tool-definitions";
+import { isWebSearchConfigured, isLiveNoteWrite, type ChatWriteApproval } from "obsidian-llm-hub-common/core";
+import { chooseWriteApprovalTarget } from "obsidian-llm-hub-common/vault";
+import { liveToolInstructions, type LiveSearchProvider } from "src/core/live/live-tool-definitions";
 import { createLiveVaultToolRunner, liveTranscriptMessages } from "src/core/live/live-vault-tools";
 import { listLiveAudioDevices, supportsLiveAudioOutput } from "src/core/live/live-audio";
 import { getLiveDevicePreference, setLiveDevicePreference, type LiveDeviceKind } from "./liveDevicePreference";
@@ -20,12 +22,13 @@ const DEVICE_CHANGE_DEBOUNCE_MS = 200;
 interface Props {
   plugin: LlmHubPlugin; providers: ApiProviderConfig[]; messages: Message[];
   selectedRagSetting: string | null; initialFileAccess: boolean; historyEnabled: boolean;
+  chatWriteApproval: ChatWriteApproval; onWriteApprovalChange: (approval: ChatWriteApproval) => void;
   onStart: () => void; onTranscript: (messages: Message[]) => void;
   onReveal: () => void; onClose: (messages: Message[]) => void;
 }
 
 /** Setup is modal; the same mounted session moves its controls into the chat composer on Start. */
-export default function LiveConversation({ plugin, providers, messages, selectedRagSetting, initialFileAccess, historyEnabled, onStart, onTranscript, onReveal, onClose }: Props) {
+export default function LiveConversation({ plugin, providers, messages, selectedRagSetting, initialFileAccess, historyEnabled, chatWriteApproval, onWriteApprovalChange, onStart, onTranscript, onReveal, onClose }: Props) {
   const [providerId, setProviderId] = useState(providers[0].id);
   const provider = providers.find(item => item.id === providerId) ?? providers[0];
   const kind = getLiveProvider(provider)!;
@@ -48,11 +51,14 @@ export default function LiveConversation({ plugin, providers, messages, selected
   const [includeContext, setIncludeContext] = useState(true);
   const [fileAccess, setFileAccess] = useState(initialFileAccess);
   const [writeAccess, setWriteAccess] = useState(false);
-  const [webSearch, setWebSearch] = useState(false);
+  const [webSearch, setWebSearch] = useState<LiveSearchProvider | "none">("none");
   const [searchSupported] = useState(canRenderGoogleSearchSuggestions);
   const [webTranscript, setWebTranscript] = useState<LiveTranscript[]>([]);
   const [searchSuggestions, setSearchSuggestions] = useState<string[]>([]);
-  const useWebSearch = kind === "gemini" && webSearch && searchSupported;
+  const searchProvider = webSearch === "none" ? undefined : webSearch;
+  const useGoogleSearch = searchProvider === "google";
+  const externalProvider = searchProvider === "tavily" || searchProvider === "brave" ? searchProvider : undefined;
+  const missingSearchKey = !!externalProvider && !isWebSearchConfigured({ ...plugin.settings.webSearch, provider: externalProvider });
   const [ragName, setRagName] = useState(selectedRagSetting ?? "");
   const [toolStatus, setToolStatus] = useState("");
   const [ragReport, setRagReport] = useState<{ count?: number; error?: string } | null>(null);
@@ -175,6 +181,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
     const next = providers.find(item => item.id === id);
     if (!next || state !== "idle") return;
     const nextKind = getLiveProvider(next);
+    if (nextKind !== "gemini" && webSearch === "google") setWebSearch("none");
     setProviderId(id);
     setModel(nextKind === "gemini" ? GEMINI_LIVE_MODELS[0] : LIVE_MODELS[0]);
     setVoice(nextKind === "gemini" ? GEMINI_LIVE_VOICES[0] : LIVE_VOICES[0]);
@@ -182,7 +189,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
   };
 
   const start = () => {
-    if (state !== "idle" || refreshingDevices) return;
+    if (state !== "idle" || refreshingDevices || missingSearchKey) return;
     const run = ++runSequenceRef.current;
     sessionRef.current?.stop();
     const previousTranscript = [...transcriptRef.current];
@@ -198,17 +205,18 @@ export default function LiveConversation({ plugin, providers, messages, selected
       onError: value => { if (current()) setError(value); },
       onTranscript: value => {
         if (!current()) return;
-        if (useWebSearch) { setWebTranscript(value); return; }
+        if (useGoogleSearch) { setWebTranscript(value); return; }
         const combined = [...previousTranscript, ...value.map(item => ({ ...item, id: `${run}:${item.id}` }))];
         transcriptRef.current = combined;
         onTranscriptRef.current(liveTranscriptMessages(combined, transcriptTimeRef.current));
       },
-      onSearchSuggestions: useWebSearch ? suggestions => {
+      onSearchSuggestions: useGoogleSearch ? suggestions => {
         if (current()) setSearchSuggestions(previous => [...new Set([...previous, ...suggestions])]);
       } : undefined,
       onToolCall: async (call, signal) => {
         if (!current()) throw new Error("This live session has ended.");
-        const status = call.name === "create_note" || call.name === "append_to_note" ? t("live.writingFile")
+        const status = isLiveNoteWrite(call.name) ? t("live.writingFile")
+          : call.name === "web_search" ? t("live.searchingWeb")
           : call.name === "rag_search" ? t("live.searchingRag")
           : call.name.includes("search") || call.name.startsWith("list_") ? t("live.searchingFiles") : t("live.readingFile");
         const activity = { status };
@@ -221,7 +229,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
         };
         signal.addEventListener("abort", done, { once: true });
         try {
-          if (!runnerRef.current) throw new Error("Vault access is not enabled.");
+          if (!runnerRef.current) throw new Error("This Live tool is unavailable.");
           const result = await runnerRef.current(call, signal);
           if (call.name === "rag_search" && current() && !signal.aborted) {
             const report = result && typeof result === "object" ? result as { error?: unknown; resultCount?: unknown; results?: unknown } : {};
@@ -235,14 +243,13 @@ export default function LiveConversation({ plugin, providers, messages, selected
     }, { apiKey: provider.apiKey, proxyUrl: plugin.settings.proxyUrl, proxyBypass: plugin.settings.proxyBypass });
     sessionRef.current = session;
     const setting = ragName ? plugin.getRagSearchSetting(ragName) : null;
-    const access = { fileAccess, writeAccess, ragEnabled: !!setting };
-    runnerRef.current = fileAccess || writeAccess || access.ragEnabled ? createLiveVaultToolRunner(plugin.app, plugin.settings, access, setting ? { name: ragName, setting } : undefined) : null;
+    const access = { fileAccess, writeAccess, ragEnabled: !!setting, webSearch: searchProvider };
+    runnerRef.current = fileAccess || writeAccess || access.ragEnabled || externalProvider ? createLiveVaultToolRunner(plugin.app, plugin.settings, access, setting ? { name: ragName, setting } : undefined) : null;
     const contextMessages = [...messages, ...liveTranscriptMessages(previousTranscript)];
     const context = includeContext ? contextMessages.slice(-20).map(item => `${item.role}: ${item.content}`).join("\n").slice(-40_000) : "";
     void session.start({
       ...access, model, voice, language: getLocale() === "ja" ? "ja" : "en",
       ...(extendedThinking ? { thinkingLevel } : {}),
-      ...(useWebSearch ? { webSearch: true } : {}),
       inputDeviceId, outputDeviceId: outputSupported ? outputDeviceId : "",
       instructions: [
         "You are a helpful voice assistant integrated with Obsidian. Follow the user's preferred language and speaking style. If speech is unclear, ask for clarification instead of guessing.",
@@ -259,7 +266,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
   const report = <>
     {error && <p className="llm-hub-live-error" role="alert">{error}</p>}
     {toolStatus && <p role="status">{toolStatus}</p>}
-    {ragName && <p className={ragReport?.error ? "llm-hub-live-error" : "llm-hub-live-description"} role={ragReport?.error ? "alert" : "status"}>
+    {ragName && (!setupOpen || ragReport) && <p className={ragReport?.error ? "llm-hub-live-error" : "llm-hub-live-description"} role={ragReport?.error ? "alert" : "status"}>
       {ragReport?.error ? t("live.ragFailed", { error: ragReport.error }) : ragReport?.count !== undefined ? t("live.ragResults", { count: String(ragReport.count) }) : t("live.ragNotRun")}
     </p>}
   </>;
@@ -307,7 +314,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
         {plugin.settings.proxyUrl && <p>{t("live.proxyNotice")}</p>}
         <div className="llm-hub-live-options">
           <label>{t("live.provider")}<select aria-label={t("live.provider")} value={providerId} disabled={state !== "idle"} onChange={event => changeProvider(event.target.value)}>{providers.map((item, index) => <option key={item.id} value={item.id}>{item.name}{providers.filter(other => other.name === item.name).length > 1 ? ` (${index + 1})` : ""}</option>)}</select></label>
-          <label>{t("live.model")}<select aria-label={t("live.model")} value={model} disabled={state !== "idle"} onChange={event => setModel(event.target.value)}>{models.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>{t("live.model")}<select title={model} aria-label={t("live.model")} value={model} disabled={state !== "idle"} onChange={event => setModel(event.target.value)}>{models.map(value => <option key={value}>{value}</option>)}</select></label>
           <label>{t("live.voice")}<select aria-label={t("live.voice")} value={voice} disabled={state !== "idle"} onChange={event => setVoice(event.target.value)}>{voices.map(value => <option key={value}>{value}</option>)}</select></label>
           {extendedThinking && <label>{t("live.thinkingLevel")}<select value={thinkingLevel} disabled={state !== "idle"} onChange={event => {
             const level = event.target.value;
@@ -318,8 +325,7 @@ export default function LiveConversation({ plugin, providers, messages, selected
             <option value="HIGH">{t("live.thinkingHigh")}</option>
           </select></label>}
         </div>
-        <p className="llm-hub-live-description">{t("live.switchHint")}</p>
-        <div className="llm-hub-live-options">
+        <div className="llm-hub-live-options llm-hub-live-devices">
           <label>{t("live.microphone")}<select aria-label={t("live.microphone")} value={inputDeviceId} disabled={state !== "idle" || refreshingDevices} onChange={event => chooseDevice("input", event.target.value)}>
             <option value="">{t("live.systemDefault")}</option>
             {inputDeviceId && !inputs.some(device => device.deviceId === inputDeviceId) && <option value={inputDeviceId}>{t("live.deviceUnavailable")}</option>}
@@ -330,22 +336,40 @@ export default function LiveConversation({ plugin, providers, messages, selected
             {outputSupported && outputDeviceId && !outputs.some(device => device.deviceId === outputDeviceId) && <option value={outputDeviceId}>{t("live.deviceUnavailable")}</option>}
             {outputs.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `${t("live.audioOutput")} ${index + 1}`}</option>)}
           </select></label>
-          <button type="button" disabled={state !== "idle" || refreshingDevices} onClick={() => { void refreshDevices(true); }}>{t(refreshingDevices ? "live.loadingDevices" : "live.refreshDevices")}</button>
+          <button type="button" disabled={state !== "idle" || refreshingDevices} className="clickable-icon" title={t(refreshingDevices ? "live.loadingDevices" : "live.refreshDevices")} aria-label={t(refreshingDevices ? "live.loadingDevices" : "live.refreshDevices")} onClick={() => { void refreshDevices(true); }}><RefreshCw size={16} /></button>
         </div>
-        <p className="llm-hub-live-description">{t("live.deviceHint")}</p>
         {!outputSupported && <p className="llm-hub-live-description">{t("live.outputUnsupported")}</p>}
         {deviceError && <p className="llm-hub-live-error" role="alert">{deviceError}</p>}
-        <label className="llm-hub-live-check"><input type="checkbox" checked={includeContext} disabled={state !== "idle"} onChange={event => setIncludeContext(event.target.checked)} />{t("live.includeContext")}</label>
-        <label className="llm-hub-live-check"><input type="checkbox" checked={fileAccess} disabled={state !== "idle"} onChange={event => setFileAccess(event.target.checked)} />{t("live.fileAccess")}</label>
-        <label className="llm-hub-live-check"><input type="checkbox" checked={writeAccess} disabled={state !== "idle"} onChange={event => setWriteAccess(event.target.checked)} />{t("live.writeAccess")}</label>
-        {kind === "gemini" && searchSupported && <label className="llm-hub-live-check"><input type="checkbox" checked={webSearch} disabled={state !== "idle"} onChange={event => setWebSearch(event.target.checked)} />{t("live.webSearch")}</label>}
-        {ragNames.length > 0 && <label className="llm-hub-live-rag">RAG<select aria-label="RAG" value={ragName} disabled={state !== "idle"} onChange={event => { setRagName(event.target.value); setRagReport(null); }}><option value="">{t("live.noRag")}</option>{ragNames.map(name => <option key={name}>{name}</option>)}</select></label>}
+        <div className="llm-hub-live-checks">
+          <label className="llm-hub-live-check"><input type="checkbox" checked={includeContext} disabled={state !== "idle"} onChange={event => setIncludeContext(event.target.checked)} />{t("live.includeContext")}</label>
+          <label className="llm-hub-live-check"><input type="checkbox" checked={fileAccess} disabled={state !== "idle"} onChange={event => setFileAccess(event.target.checked)} />{t("live.fileAccess")}</label>
+          <label className="llm-hub-live-check"><input type="checkbox" checked={writeAccess} disabled={state !== "idle"} onChange={event => setWriteAccess(event.target.checked)} />{t("live.writeAccess")}</label>
+        </div>
+        {writeAccess && <div className="llm-hub-live-approval">
+          <label className="llm-hub-live-check"><input type="checkbox" checked={chatWriteApproval.enabled} disabled={state !== "idle"}
+            onChange={event => onWriteApprovalChange({ ...chatWriteApproval, enabled: event.target.checked })} />{t("live.autoApprove")}</label>
+          <button type="button" className="llm-hub-live-target" disabled={state !== "idle"}
+            title={chatWriteApproval.target || t("live.allAllowed")}
+            onClick={() => chooseWriteApprovalTarget(plugin.app, plugin.settings.cloudVaultToolAllowedFolders, target => onWriteApprovalChange({ ...chatWriteApproval, target }))}>
+            {t("live.approvalTarget", { target: chatWriteApproval.target || t("live.allAllowed") })}
+          </button>
+        </div>}
+        <div className="llm-hub-live-options">
+          <label>{t("settings.webSearch")}<select value={webSearch} disabled={state !== "idle"} onChange={event => setWebSearch(event.target.value as LiveSearchProvider | "none")}>
+            <option value="none">{t("live.noRag")}</option>
+            {kind === "gemini" && searchSupported && <option value="google">Google Search</option>}
+            <option value="tavily">Tavily</option>
+            <option value="brave">Brave Search</option>
+          </select></label>
+          {ragNames.length > 0 && <label>RAG<select aria-label="RAG" value={ragName} disabled={state !== "idle"} onChange={event => { setRagName(event.target.value); setRagReport(null); }}><option value="">{t("live.noRag")}</option>{ragNames.map(name => <option key={name}>{name}</option>)}</select></label>}
+        </div>
+        {missingSearchKey && <p className="llm-hub-live-description">{t("live.searchKeyRequired", { provider: externalProvider === "tavily" ? "Tavily" : "Brave Search" })}</p>}
         {ragName && <p className="llm-hub-live-description">{t("live.ragScope")}</p>}
-        <p className="llm-hub-live-description">{t(useWebSearch ? "live.webSearchHistory" : historyEnabled ? "live.historySaved" : "live.historyDisabled")}</p>
+        <p className="llm-hub-live-description">{t(useGoogleSearch ? "live.webSearchHistory" : historyEnabled ? "live.historySaved" : "live.historyDisabled")}</p>
         {report}
       </div>
       <div className="llm-hub-live-actions">
-        <button type="button" className="mod-cta" disabled={refreshingDevices} onClick={start}>{t("live.start")}</button>
+        <button type="button" className="mod-cta" disabled={refreshingDevices || missingSearchKey} onClick={start}>{t("live.start")}</button>
         <button type="button" onClick={closeSetup}>{t("common.cancel")}</button>
       </div>
     </div>

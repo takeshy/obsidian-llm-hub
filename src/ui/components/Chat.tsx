@@ -309,6 +309,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const initialGemma4Rag = initialModel.toLowerCase().includes("gemma-4")
 		&& (plugin.workspaceState.selectedRagSetting != null || plugin.workspaceState.webSearchEnabled === true);
 	const [chatWriteApproval, setChatWriteApproval] = useState(plugin.settings.chatWriteApproval);
+	const updateWriteApproval = (approval: typeof chatWriteApproval) => {
+		setChatWriteApproval(approval);
+		plugin.settings.chatWriteApproval = approval;
+		void plugin.saveSettings();
+	};
 	const [vaultToolMode, setVaultToolMode] = useState<VaultToolMode>(
 		(isInitialVaultRestrictedCli || initialGemma4Rag) ? "none" : "all"
 	);
@@ -3720,11 +3725,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						onSearchSelectionChange={handleSearchSelectionChange}
 						chatWriteApproval={chatWriteApproval}
 						writeTargetFolders={shouldLimitLlmVaultTools(currentModel) ? plugin.settings.cloudVaultToolAllowedFolders : undefined}
-						onWriteApprovalChange={approval => {
-						  setChatWriteApproval(approval);
-						  plugin.settings.chatWriteApproval = approval;
-						  void plugin.saveSettings();
-						}}
+						onWriteApprovalChange={updateWriteApproval}
 						vaultToolMode={vaultToolMode}
 						onVaultToolModeChange={handleVaultToolModeChange}
 						vaultToolModeOnlyNone={isVaultToolRestrictedCliMode}
@@ -3803,6 +3804,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			)}
 			{liveCall && <LiveConversation plugin={plugin} providers={liveCall.providers} messages={liveCall.messages}
 				historyEnabled={plugin.settings.saveChatHistory && !getChatSession(liveCall.chatId).autoSaveDisabledByGrounding}
+				chatWriteApproval={chatWriteApproval} onWriteApprovalChange={updateWriteApproval}
 				selectedRagSetting={liveCall.ragSetting} initialFileAccess={vaultToolMode === "all" || vaultToolMode === "readOnly"}
 				onStart={() => setLiveCall(previous => previous ? { ...previous, started: true } : null)}
 				onTranscript={updateLiveTranscript} onReveal={onRevealChat} onClose={closeLive} />}
