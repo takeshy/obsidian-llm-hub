@@ -116,6 +116,8 @@ test("Gemini Live waits for setup, streams PCM with an ephemeral token, mutes an
 });
 
 test.for([
+  { model: "gemini-4-live", fileAccess: true, ragEnabled: true },
+  { model: "gemini-4-live", fileAccess: true, ragEnabled: true, thinkingLevel: "HIGH" },
   { model: extendedModel, fileAccess: true, ragEnabled: false },
   { model: extendedModel, webSearch: "tavily", thinkingLevel: "MEDIUM" },
   { model: "gemini-3.8-live", webSearch: "brave" },
@@ -134,11 +136,11 @@ test.for([
   const tokenSetup = JSON.parse(requestToken.mock.calls[0][1]!.body as string).bidiGenerateContentSetup;
   const socketSetup = JSON.parse(f.sockets[0].sent[0]).setup;
   assert.deepEqual(socketSetup, tokenSetup);
-  assert.deepEqual(socketSetup.generationConfig.thinkingConfig, access.model === extendedModel
-    ? { thinkingLevel: access.thinkingLevel ?? "LOW" }
-    : undefined);
+  const expectedLevel = access.model === extendedModel ? access.thinkingLevel ?? "LOW"
+    : access.model === "gemini-4-live" ? access.thinkingLevel : undefined;
+  assert.deepEqual(socketSetup.generationConfig.thinkingConfig, expectedLevel ? { thinkingLevel: expectedLevel } : undefined);
   assert.deepEqual(socketSetup.tools, [
-    { functionDeclarations: access.model === extendedModel
+    { functionDeclarations: expectedLevel
       ? declarations.map(tool => ({ ...tool, behavior: "NON_BLOCKING" }))
       : declarations },
     ...(access.webSearch === "google" ? [{ googleSearch: {} }] : []),

@@ -12,6 +12,8 @@ Select a microphone and audio output, or keep System default. Use Allow micropho
 
 Save a Gemini or OpenAI API key, then click the chat header microphone regardless of the normal chat model. Select the Live provider, model, and voice in the setup dialog. Starting a call closes setup and shows speech directly in the existing chat sidebar. The normal text composer is replaced by microphone mute, Stop, and End conversation controls; a draft in the composer is preserved. Text-model verification/enabling is not required. API charges apply; the voice is AI generated. Live connects only to official Gemini/OpenAI APIs. speech-popup is not required.
 
+Gemini calls default to `gemini-4-live`. In Call settings, leave thinking at Minimal for fast replies or select Low, Medium, or High.
+
 Speak naturally, interrupt, or mute. Stop releases the microphone and playback while keeping the transcript in chat. Use Call settings while stopped to change provider, model, voice, devices, or file/RAG access, then restart. End conversation or Return to chat restores the text composer so you can continue the same conversation by text. Starting or loading a different chat is disabled until you finish the call.
 
 Editing notes, hiding the sidebar, or switching to the Search/Workflow tab keeps the call running. The Obsidian status bar shows the call state, a button to return to the chat, and Stop. Closing the LLM Hub view or unloading the plugin releases the call resources and flushes the transcript to history.

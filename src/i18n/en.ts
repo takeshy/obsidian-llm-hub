@@ -32,6 +32,7 @@ export const en = {
   "live.model": "Model",
   "live.voice": "Voice",
   "live.thinkingLevel": "Thinking level",
+  "live.thinkingFast": "Minimal (fast)",
   "live.thinkingLow": "Low",
   "live.thinkingMedium": "Medium",
   "live.thinkingHigh": "High",
