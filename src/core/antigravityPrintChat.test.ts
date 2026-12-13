@@ -19,9 +19,11 @@ const history: Message[] = [
   ] },
 ];
 
+const nativeCommand = process.platform === "win32" ? "C:\\custom\\agy.exe" : "/custom/agy";
+
 function setup(wrapper = false) {
   if (wrapper) vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-  const command = wrapper ? "C:\\Program Files\\agy.cmd" : "/custom/agy";
+  const command = wrapper ? "C:\\Program Files\\agy.cmd" : nativeCommand;
   const proc = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), pid: 1234,
   });
@@ -88,7 +90,7 @@ describe("Antigravity chat", () => {
     const file = path.join(directory, "0-0.pdf");
     expect(fs.readFileSync(file, "utf8")).toBe("bytes");
     const prompt = JSON.parse(String(proc.stdin.read())).message.content;
-    for (const value of ["test system", "previous", file, "../../outside.pdf", "%literal%", "日本語"]) expect(prompt).toContain(value);
+    for (const value of ["test system", "previous", JSON.stringify(file), "../../outside.pdf", "%literal%", "日本語"]) expect(prompt).toContain(value);
     const step = (index: number, text: string) => ({
       event: "step_update", step_update: { step_index: index, step_type: "agent_response", text_delta: text },
     });
@@ -142,7 +144,7 @@ describe("Antigravity chat", () => {
 
   it("also stops an active workflow request when the owner terminates the session", async () => {
     const { proc, finish } = setup();
-    const session = new PersistentCliSession("antigravity-cli", "/vault", "/custom/agy");
+    const session = new PersistentCliSession("antigravity-cli", "/vault", nativeCommand);
     session.start();
     const pending = session.sendMessage("hello", history, "").next();
     session.terminate();

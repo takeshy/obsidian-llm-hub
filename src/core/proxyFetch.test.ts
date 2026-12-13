@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import http from "http";
 import https from "https";
 import net from "net";
@@ -228,8 +229,7 @@ function createProxyServer(opts?: { requireAuth?: { user: string; pass: string }
 /**
  * Generate a self-signed certificate for 127.0.0.1.
  */
-function generateSelfSignedCert(): Promise<{ key: string; cert: string }> {
-  const { execSync } = require("child_process") as typeof import("child_process");
+function generateSelfSignedCert(): { key: string; cert: string } {
   const os = require("os") as typeof import("os");
   const path = require("path") as typeof import("path");
   const fs = require("fs") as typeof import("fs");
@@ -237,12 +237,20 @@ function generateSelfSignedCert(): Promise<{ key: string; cert: string }> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "proxy-test-"));
   const keyPath = path.join(tmpDir, "key.pem");
   try {
-    execSync(`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out ${keyPath} 2>/dev/null`);
-    const cert = execSync(
-      `openssl req -new -x509 -key ${keyPath} -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" 2>/dev/null`,
-    ).toString();
-    const key = fs.readFileSync(keyPath, "utf8");
-    return Promise.resolve({ key, cert });
+    const args = [
+      "req", "-newkey", "rsa:2048", "-nodes", "-keyout", keyPath, "-x509", "-days", "1",
+      "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+    ];
+    const generate = (openssl: string) => execFileSync(openssl, args, { encoding: "utf8", stdio: "pipe" });
+    let cert: string;
+    try {
+      cert = generate("openssl");
+    } catch (error) {
+      // Git for Windows ships OpenSSL outside the default PATH.
+      if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "ENOENT" || !process.env.ProgramFiles) throw error;
+      cert = generate(path.join(process.env.ProgramFiles, "Git", "usr", "bin", "openssl.exe"));
+    }
+    return { key: fs.readFileSync(keyPath, "utf8"), cert };
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -311,7 +319,8 @@ function listen(server: http.Server | https.Server): Promise<number> {
   });
 }
 
-function close(server: http.Server | https.Server): Promise<void> {
+function close(server: http.Server | https.Server | undefined): Promise<void> {
+  if (!server) return Promise.resolve();
   if (typeof (server as any).destroyAll === "function") {
     (server as any).destroyAll();
   }
@@ -494,7 +503,7 @@ describe("createProxyFetch -- HTTPS target", () => {
   beforeAll(async () => {
     // Self-signed cert for test only. In production, Electron uses the OS
     // certificate store so corporate CAs are trusted automatically.
-    const { key, cert } = await generateSelfSignedCert();
+    const { key, cert } = generateSelfSignedCert();
     trustedCert = cert;
     testTlsOptions = {
       ca: trustedCert,

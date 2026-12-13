@@ -6,7 +6,9 @@ import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PersistentCliSession } from "./cliProvider";
 
-function setup(customPath = "/custom/claude") {
+const nativeCommand = process.platform === "win32" ? "C:\\custom\\claude.exe" : "/custom/claude";
+
+function setup(customPath = nativeCommand) {
   const proc = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
     kill: vi.fn(), pid: 12345,
@@ -39,7 +41,7 @@ describe("Claude print chat", () => {
     ];
     const stream = session.sendMessage(content, history, "Help with notes.");
     const first = stream.next();
-    expect(spawn).toHaveBeenCalledWith("/custom/claude", expect.arrayContaining([
+    expect(spawn).toHaveBeenCalledWith(nativeCommand, expect.arrayContaining([
       "-p", "--input-format", "stream-json", "--include-partial-messages",
       "--no-session-persistence", "--permission-mode", "dontAsk", "--system-prompt", "Help with notes.",
     ]), expect.objectContaining({ cwd: "/vault", shell: false }));
@@ -82,7 +84,7 @@ describe("Claude print chat", () => {
 
   it.each([false, true])("preserves system instructions and cleans up the prompt file (Windows wrapper: %s)", async wrapper => {
     if (wrapper) vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    const file = wrapper ? "C:\\Program Files\\Claude%Example%\\claude.cmd" : "/custom/claude";
+    const file = wrapper ? "C:\\Program Files\\Claude%Example%\\claude.cmd" : nativeCommand;
     const { session, proc, spawn, execFile } = setup(file);
     const prompt = "長い指示&%".repeat(wrapper ? 2 : 5000);
     const pending = session.sendMessage("hello", [], prompt).next();
