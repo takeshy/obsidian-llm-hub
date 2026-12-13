@@ -123,6 +123,7 @@ import { executeReadOkfDocumentTool, READ_OKF_DOCUMENT_TOOL, READ_OKF_DOCUMENT_T
 import { promptForValue } from "./workflow/ValuePromptModal";
 import { t } from "src/i18n";
 import { getLiveProviders } from "src/core/live/live-session";
+import { LiveAgentTurn } from "./liveAgentTurn";
 import LiveConversation from "./LiveConversation";
 import { LiveChatHistory } from "./liveChatHistory";
 import {
@@ -280,6 +281,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		providers: ApiProviderConfig[]; messages: Message[]; chatId: string; ragSetting: string | null;
 		started: boolean; history: LiveChatHistory;
 	} | null>(null);
+	const liveAgentRef = useRef<LiveAgentTurn | null>(null);
 	const liveCallRef = useRef(liveCall);
 	liveCallRef.current = liveCall;
 	const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
@@ -1010,15 +1012,17 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	// Model validation is now handled by getSelectedModel() in WorkspaceStateManager
 
 	// Handle pending edit feedback (send after state update to avoid closure issues)
+	const formatEditFeedback = (filePath: string, request: string) => request.trim()
+		? `${t("message.editFeedbackHeader", { filePath })}\n\n${t("message.editFeedbackUserRequest")}\n\n${request}`
+		: `${t("message.editFeedbackHeader", { filePath })}\n\n${t("message.editFeedbackRetry")}`;
+
 	useEffect(() => {
 		if (pendingEditFeedback && !isLoading) {
 			const { filePath, request } = pendingEditFeedback;
 			setPendingEditFeedback(null);
 
 			// Build simple feedback message (chat already shows the original request and AI's proposal)
-			const feedbackMessage = request.trim()
-				? `${t("message.editFeedbackHeader", { filePath })}\n\n${t("message.editFeedbackUserRequest")}\n\n${request}`
-				: `${t("message.editFeedbackHeader", { filePath })}\n\n${t("message.editFeedbackRetry")}`;
+			const feedbackMessage = formatEditFeedback(filePath, request);
 
 			void sendMessage(feedbackMessage);
 		}
@@ -1389,15 +1393,19 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	 * The view state every send path hands to the shared turn. A function, not a
 	 * value: `messages` has to be the history as it stands when the send begins.
 	 */
-	const chatTurnUi = (): ChatTurnUi => ({
-		messages, setMessages, setIsLoading, setStreamingContent, setStreamingThinking, setStreamingMcpImages,
-		abortControllerRef, createStreamSession,
-		describeError: buildErrorMessage,
-	});
+	const chatTurnUi = (agent?: LiveAgentTurn): ChatTurnUi => {
+		const ui: ChatTurnUi = {
+			messages, setMessages, setIsLoading, setStreamingContent, setStreamingThinking, setStreamingMcpImages,
+			abortControllerRef, createStreamSession,
+			describeError: buildErrorMessage,
+		};
+		return agent?.bind(ui) ?? ui;
+	};
 
 	// Resolve the chat's permissions before routing. Only selected MCP servers
 	// are contacted, and skill instructions are loaded after the decision.
 	const prepareCapabilities = async (
+		agent: LiveAgentTurn | undefined,
 		message: Message, signal: AbortSignal, skillPath: string | undefined,
 		options: { toolSupport: "full" | "codex" | "none"; webSearch?: boolean; imageGeneration?: boolean },
 	) => {
@@ -1425,7 +1433,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			// A command that names its MCP servers is a restriction routing must not widen.
 			availableServers: supportsMcp && currentSlashCommandRef.current?.enabledMcpServers == null ? mcpServers : [],
 			loadOkfIndexes: ids => loadOkfRoutingIndexes(plugin.app, getOkfRoot(), ids),
-			message, signal, history: limitConversationHistory([...messages, message], maxPreviousMessages).slice(0, -1),
+			message, signal, history: limitConversationHistory([...(agent?.messages ?? messages), message], maxPreviousMessages).slice(0, -1),
 		}, plugin.settings).catch((error: unknown) => {
 			if (signal.aborted) return null;
 			throw error;
@@ -1475,8 +1483,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		resolvedContent: string;
 	}
 
-	const sendMessageViaCli = async (content: string, attachments?: Attachment[], skillPath?: string) => {
-		await runChatTurn<CliTurnContext>(chatTurnUi(), {
+	const sendMessageViaCli = async (content: string, attachments?: Attachment[], skillPath?: string, agent?: LiveAgentTurn) => {
+		await runChatTurn<CliTurnContext>(chatTurnUi(agent), {
 			prepare: async () => {
 
 				const isClaudeCli = currentModel === "claude-cli";
@@ -1533,11 +1541,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				let localRagSources: string[] = [];
 
 				try {
-					const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: isCodexCli ? "codex" : "none" });
+					const capabilities = await prepareCapabilities(agent, userMessage, abortController.signal, skillPath, { toolSupport: isCodexCli ? "codex" : "none" });
 					if (!capabilities) return { message: null };
 					const currentProvider: ChatProvider = isClaudeCli ? "claude-cli" : isCodexCli ? "codex-cli" : "antigravity-cli";
 					const { messages: allMessages, freshSession, continuesTranscript, omittedGroundedHistory } = prepareCliChatHistory(
-						currentProvider, messages, userMessage, maxPreviousMessages,
+						currentProvider, agent?.messages ?? messages, userMessage, maxPreviousMessages,
 						!!getChatSession(turn.session.myChatId).autoSaveDisabledByGrounding, capabilities.routed,
 					);
 					if (omittedGroundedHistory) new Notice(t("chat.agyGroundedHistoryOmitted"));
@@ -1893,13 +1901,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	// Send message via Local LLM provider
-	const sendMessageViaLocalLlm = async (content: string, attachments?: Attachment[], skillPath?: string) => {
+	const sendMessageViaLocalLlm = async (content: string, attachments?: Attachment[], skillPath?: string, agent?: LiveAgentTurn) => {
 		// The confirming tool executor is built once the turn is running; this is
 		// how the feedback it collected gets back out to the finished turn.
 		let takeEditFeedback: (() => { filePath: string; request: string } | null) | null = null;
 		let openCodeMcpToolExecutor: McpToolExecutor | null = null;
 
-		await runChatTurn<LocalLlmTurnContext>(chatTurnUi(), {
+		await runChatTurn<LocalLlmTurnContext>(chatTurnUi(agent), {
 			prepare: async () => {
 
 				const llmConfig = getLocalLlmConfig(currentModel, plugin.settings);
@@ -1964,11 +1972,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						|| activeOkfBundleIds.length > 0 || mcpServers.some(server => server.enabled)
 						|| (plugin.settings.chatRoutingEnabled && getRagDecisionConfig(plugin.settings)
 							&& (availableSkills.length > 0 || okfBundles.length > 0 || mcpServers.length > 0)));
-				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, { toolSupport: supportsTools ? "full" : "none" });
+				const capabilities = await prepareCapabilities(agent, userMessage, abortController.signal, skillPath, { toolSupport: supportsTools ? "full" : "none" });
 				if (!capabilities) return { message: null };
 				const wantsTools = supportsTools && (capabilities.tools.length > 0 || capabilities.servers.length > 0
 					|| capabilities.skills.length > 0 || capabilities.useRag || capabilities.useOkf);
-				const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
+				const allMessages = messagesForModel(limitConversationHistory([...(agent?.messages ?? messages), userMessage], maxPreviousMessages));
 
 				// Build system prompt for local LLM. Tools-mode and marker-mode
 				// have different framing — tools-mode tells the model to use
@@ -2477,7 +2485,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			// back to the model now that this turn is saved.
 			onSaved: () => {
 				const requestInfo = takeEditFeedback?.();
-				if (requestInfo) setPendingEditFeedback(requestInfo);
+				if (requestInfo && agent) agent.feedback = requestInfo;
+				else if (requestInfo) setPendingEditFeedback(requestInfo);
 			},
 
 			onSettled: async () => {
@@ -2492,12 +2501,12 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	// Send message via API provider (OpenAI-compatible)
-	const sendMessageViaApiProvider = async (content: string, attachments?: Attachment[], skillPath?: string) => {
+	const sendMessageViaApiProvider = async (content: string, attachments?: Attachment[], skillPath?: string, agent?: LiveAgentTurn) => {
 		// The confirming tool executor is built once the turn is running; this is
 		// how the feedback it collected gets back out to the finished turn.
 		let takeEditFeedback: (() => { filePath: string; request: string } | null) | null = null;
 
-		await runChatTurn<ApiProviderTurnContext>(chatTurnUi(), {
+		await runChatTurn<ApiProviderTurnContext>(chatTurnUi(agent), {
 			prepare: async () => {
 
 				const providerConfig = getActiveApiProvider();
@@ -2543,7 +2552,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const { isActive, abortController, traceId: apiTraceId, userMessage } = turn;
 				const settings = plugin.settings;
 				const isImageGen = providerConfig.type === "openai" && isOpenAiImageModel(resolvedModelName);
-				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, {
+				const capabilities = await prepareCapabilities(agent, userMessage, abortController.signal, skillPath, {
 					toolSupport: isImageGen ? "none" : "full", imageGeneration: isImageGen,
 					webSearch: webSearchEnabled && providerSupportsWebSearch(providerConfig, resolvedModelName, settings.webSearch),
 				});
@@ -2615,7 +2624,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				if (plugin.settings.voiceChat.autoReadAloud) systemPrompt += buildReadAloudSystemPrompt();
 
 				// Build vault tools (same as Gemini path)
-				const allMessages = messagesForModel(limitConversationHistory([...messages, userMessage], maxPreviousMessages));
+				const allMessages = messagesForModel(limitConversationHistory([...(agent?.messages ?? messages), userMessage], maxPreviousMessages));
 				let tools = [...capabilities.tools];
 				const obsidianToolExecutor = createToolExecutor(plugin.app, {
 					beforeNoteWrite: confirmWritesFor(abortController),
@@ -2809,14 +2818,17 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			// back to the model now that this turn is saved.
 			onSaved: () => {
 				const requestInfo = takeEditFeedback?.();
-				if (requestInfo) setPendingEditFeedback(requestInfo);
+				if (requestInfo && agent) agent.feedback = requestInfo;
+				else if (requestInfo) setPendingEditFeedback(requestInfo);
 			},
 		});
 	};
 
 	// Send message to Gemini
-	const sendMessage = async (content: string, attachments?: Attachment[], skillPath?: string) => {
-		if ((!content.trim() && !skillPath && (!attachments || attachments.length === 0)) || isLoading || liveCallRef.current) return;
+	const sendMessage = async (content: string, attachments?: Attachment[], skillPath?: string, agent?: LiveAgentTurn) => {
+		if ((!content.trim() && !skillPath && (!attachments || attachments.length === 0)) || isLoading) return;
+		if (agent && (!liveCallRef.current || agent !== liveAgentRef.current)) return;
+		if (!agent && liveCallRef.current) return;
 
 		try {
 			// Use API provider if in api-provider mode
@@ -2824,20 +2836,20 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// Check if this is a Gemini provider → route to Gemini path
 				const provider = getActiveApiProvider();
 				if (provider?.type === "gemini") {
-					await sendMessageViaGemini(content, attachments, skillPath, provider);
+					await sendMessageViaGemini(content, attachments, skillPath, provider, agent);
 					return;
 				}
-				await sendMessageViaApiProvider(content, attachments, skillPath);
+				await sendMessageViaApiProvider(content, attachments, skillPath, agent);
 				return;
 			}
 
 			if (isLocalLlmMode) {
-				await sendMessageViaLocalLlm(content, attachments, skillPath);
+				await sendMessageViaLocalLlm(content, attachments, skillPath, agent);
 				return;
 			}
 
 			if (isCliMode) {
-				await sendMessageViaCli(content, attachments, skillPath);
+				await sendMessageViaCli(content, attachments, skillPath, agent);
 				return;
 			}
 
@@ -2861,7 +2873,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	// Send message via Gemini provider (uses @google/genai SDK)
-	const sendMessageViaGemini = async (content: string, attachments?: Attachment[], skillPath?: string, providerConfig?: ApiProviderConfig) => {
+	const sendMessageViaGemini = async (content: string, attachments?: Attachment[], skillPath?: string, providerConfig?: ApiProviderConfig, agent?: LiveAgentTurn) => {
 		// The confirming tool executor is built once the turn is running; this is
 		// how the feedback it collected gets back out to the finished turn.
 		let takeEditFeedback: (() => { filePath: string; request: string } | null) | null = null;
@@ -2869,7 +2881,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		// inside `run`, and the teardown still has to reach it.
 		const mcpCleanupRef = { executor: null as McpToolExecutor | null };
 
-		await runChatTurn<GeminiTurnContext>(chatTurnUi(), {
+		await runChatTurn<GeminiTurnContext>(chatTurnUi(agent), {
 			prepare: async () => {
 
 				const apiKey = providerConfig?.apiKey || getGeminiApiKey(plugin.settings);
@@ -2940,7 +2952,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const { isActive, abortController, traceId, userMessage } = turn;
 				let result: ChatTurnOutcome | undefined;
 				const toolsEnabled = !isImageGenerationModel(allowedModel);
-				const capabilities = await prepareCapabilities(userMessage, abortController.signal, skillPath, {
+				const capabilities = await prepareCapabilities(agent, userMessage, abortController.signal, skillPath, {
 					toolSupport: toolsEnabled ? "full" : "none", imageGeneration: !toolsEnabled, webSearch: requestWebSearch,
 				});
 				if (!capabilities) return { message: null };
@@ -3178,7 +3190,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Let the model search the selected index on demand.
 					if (toolsEnabled && ragSearchRunner) tools.push(RAG_SEARCH_TOOL);
 
-					const { messages: allMessages, previousInteractionId } = prepareGeminiChatHistory(messages, userMessage, maxPreviousMessages);
+					const { messages: allMessages, previousInteractionId } = prepareGeminiChatHistory(agent?.messages ?? messages, userMessage, maxPreviousMessages);
 
 					// Use streaming with tools
 					const stream = createStreamAccumulation();
@@ -3331,7 +3343,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			// back to the model now that this turn is saved.
 			onSaved: () => {
 				const requestInfo = takeEditFeedback?.();
-				if (requestInfo) setPendingEditFeedback(requestInfo);
+				if (requestInfo && agent) agent.feedback = requestInfo;
+				else if (requestInfo) setPendingEditFeedback(requestInfo);
 			},
 
 			onSettled: async (turn) => {
@@ -3543,6 +3556,29 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		inputAreaRef.current?.focus();
 	}, []);
 
+	const runLiveAgent = async (prompt: string, signal: AbortSignal) => {
+		const call = liveCallRef.current;
+		if (!call?.started || isLoading || liveAgentRef.current) throw new Error("Chat is unavailable or busy.");
+		const current = () => liveCallRef.current?.history === call.history && getCurrentChatId() === call.chatId;
+		let feedback = false;
+		while (current()) {
+			signal.throwIfAborted();
+			const agent = new LiveAgentTurn(call.history, signal, current, feedback);
+			liveAgentRef.current = agent;
+			try {
+				await sendMessage(prompt, undefined, undefined, agent);
+				if (!agent.feedback) return agent.result();
+				const { filePath, request } = agent.feedback;
+				prompt = formatEditFeedback(filePath, request);
+				feedback = true;
+			} finally {
+				agent.dispose();
+				liveAgentRef.current = null;
+			}
+		}
+		throw new Error("This live session has ended.");
+	};
+
 	const openLive = () => {
 		if (liveCallRef.current) { onRevealChat(); return; }
 		const providers = getLiveProviders(plugin.settings.apiProviders);
@@ -3574,7 +3610,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		liveCallRef.current = null;
 		setLiveCall(null);
 		pendingLiveSaveRef.current = call.history.finish(transcript);
-		if (transcript.length) { setMessages(call.history.messages); setCliSession(null); }
+		if (call.history.messages.length > call.history.initialMessages.length) { setMessages(call.history.messages); setCliSession(null); }
 		window.setTimeout(() => inputAreaRef.current?.focus(), 0);
 	};
 
@@ -3805,6 +3841,15 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			{liveCall && <LiveConversation plugin={plugin} providers={liveCall.providers} messages={liveCall.messages}
 				historyEnabled={plugin.settings.saveChatHistory && !getChatSession(liveCall.chatId).autoSaveDisabledByGrounding}
 				chatWriteApproval={chatWriteApproval} onWriteApprovalChange={updateWriteApproval}
+				chatAgent={isConfigReady ? {
+					run: runLiveAgent, vault: vaultToolMode,
+					model: activeSearchProvider
+						? [activeSearchProvider.name, resolvedApiModelName || activeSearchProvider.enabledModels[0]].filter(Boolean).join(" · ")
+						: currentLocalLlmConfig?.model || (isCodexCliMode && cliConfig.codexCliModel) || currentModel,
+					skills: availableSkills.filter(skill => activeSkillPaths.includes(skill.folderPath)).map(skill => skill.name),
+					servers: mcpServers.filter(server => server.enabled).map(server => server.name),
+					webSearch: webSearchEnabled, rag: selectedRagSetting, messages: liveCall.history.messages,
+				} : undefined}
 				selectedRagSetting={liveCall.ragSetting} initialFileAccess={vaultToolMode === "all" || vaultToolMode === "readOnly"}
 				onStart={() => setLiveCall(previous => previous ? { ...previous, started: true } : null)}
 				onTranscript={updateLiveTranscript} onReveal={onRevealChat} onClose={closeLive} />}

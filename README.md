@@ -118,6 +118,8 @@ Talk directly with **Gemini** or **OpenAI** by voice. Live has its own provider,
 
 ![OpenAI call settings with vault writing enabled and auto-approval scoped to the work/ folder](docs/images/llm_live.png)
 
+Enable **Use current chat settings** in Call settings to use the current chat model for tasks while the Live model handles conversation. Check the displayed Vault permissions, auto-approval target, skills, MCP servers and search settings before starting. For example, ask “Run my weekly review workflow” with its skill enabled. Chat handles the request with its usual tools and approvals, and sends its text result back to the voice provider. Both models may incur charges. The chat and call share recent history. Leave the option off to use Live’s independent tool settings.
+
 | Option | What it enables |
 |--------|-----------------|
 | **Chat context** | Include the last 20 text messages, up to 40,000 characters. |
@@ -132,7 +134,7 @@ You can edit notes, hide the sidebar, or switch to Search/Workflow while the cal
 
 RAG embedding credentials are independent of the Live provider. For example, OpenAI Live can search an index created with Gemini Embedding 2 using the index's embedding key or a registered Gemini key, even if that Gemini provider is disabled for text chat. RAG evaluation uses the selected decision model: Jev with its own key or the configured OpenRouter key, or Gemini Decisions API (fixed to `gemini-decision-1`) with a registered provider key, independently of chat model selections. The call controls show whether RAG was called, its result count, and actual tool errors.
 
-Live connects to the official Gemini/OpenAI APIs using the saved key for the provider selected in the dialog. API charges apply, and the response voice is AI generated. Session setup uses the configured HTTP proxy; realtime audio connects directly to the provider and may be unavailable on networks that require a proxy. Deletion, skills, scripts, and MCP are unavailable in Live. Audio recordings are not saved. Stopping, disconnecting, or closing the view releases microphone and playback resources.
+Live connects to the official Gemini/OpenAI APIs using the saved key for the provider selected in the dialog. API charges apply, and the response voice is AI generated. Session setup uses the configured HTTP proxy; realtime audio connects directly to the provider and may be unavailable on networks that require a proxy. Deletion, skills, scripts, and MCP are unavailable in standalone Live. Audio recordings are not saved. Stopping, disconnecting, or closing the view releases microphone and playback resources.
 
 ## Web Search
 
