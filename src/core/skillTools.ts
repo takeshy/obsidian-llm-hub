@@ -6,5 +6,7 @@ import { READ_SKILL_TOOL, createSkillScriptTool, createSkillWorkflowTool } from 
 export { READ_SKILL_TOOL_NAME, SKILL_SCRIPT_TOOL_NAME, SKILL_WORKFLOW_TOOL_NAME, executeReadSkillTool } from "obsidian-llm-hub-common/skills";
 
 export const readSkillTool = READ_SKILL_TOOL;
-export const skillWorkflowTool = createSkillWorkflowTool({ readSkillMarker: true });
+export function buildSkillWorkflowTool(workflows: ReadonlyMap<string, unknown>) {
+  return createSkillWorkflowTool({ readSkillMarker: true, workflowIds: [...workflows.keys()] });
+}
 export const skillScriptTool = createSkillScriptTool({ readSkillMarker: true });

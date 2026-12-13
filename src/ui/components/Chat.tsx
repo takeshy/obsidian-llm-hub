@@ -68,7 +68,7 @@ import {
 	getEnabledVaultTools,
 } from "obsidian-llm-hub-common/core";
 import { HOST_EXECUTES_RAG_SYNC_STATUS } from "src/vault/toolExecutor";
-import { readSkillTool, skillWorkflowTool, skillScriptTool, executeReadSkillTool, READ_SKILL_TOOL_NAME } from "src/core/skillTools";
+import { readSkillTool, buildSkillWorkflowTool, skillScriptTool, executeReadSkillTool, READ_SKILL_TOOL_NAME } from "src/core/skillTools";
 import { handleExecuteJavascriptTool, EXECUTE_JAVASCRIPT_TOOL } from "src/core/sandboxExecutor";
 import { GET_WORKFLOW_SPEC_TOOL, GET_WORKFLOW_SPEC_TOOL_NAME, handleGetWorkflowSpec } from "src/workflow/workflowSpec";
 import { fetchMcpTools, createMcpToolExecutor, type McpToolExecutor } from "src/core/mcpTools";
@@ -1607,7 +1607,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						const skillScriptMap = collectSkillScripts(cliLoadedSkills);
 						if (cliLoadedSkills.some(s => !s.instructions)) codexTools.push(readSkillTool);
 						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL);
-						if (skillWorkflowMap.size > 0) codexTools.push(skillWorkflowTool);
+						if (skillWorkflowMap.size > 0) codexTools.push(buildSkillWorkflowTool(skillWorkflowMap));
 						if (skillScriptMap.size > 0) codexTools.push(skillScriptTool);
 						// RAG has its own toggle, so it is offered regardless of vaultToolMode.
 						if (ragSearchRunner) {
@@ -2084,7 +2084,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const openCodeSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
 					const openCodeSkillScriptMap = collectSkillScripts(llmLoadedSkills);
 					if (llmLoadedSkills.some(s => !s.instructions)) openCodeTools.push(readSkillTool);
-					if (openCodeSkillWorkflowMap.size > 0) openCodeTools.push(skillWorkflowTool);
+					if (openCodeSkillWorkflowMap.size > 0) openCodeTools.push(buildSkillWorkflowTool(openCodeSkillWorkflowMap));
 					if (openCodeSkillScriptMap.size > 0) openCodeTools.push(skillScriptTool);
 
 					if (capabilities.servers.length > 0) {
@@ -2210,7 +2210,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					const llmSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
 					const llmSkillScriptMap = collectSkillScripts(llmLoadedSkills);
 					if (llmLoadedSkills.some(s => !s.instructions)) toolsBundle.push(readSkillTool);
-					if (llmLoadedSkills.some(s => s.workflows.length > 0)) toolsBundle.push(skillWorkflowTool);
+					if (llmSkillWorkflowMap.size > 0) toolsBundle.push(buildSkillWorkflowTool(llmSkillWorkflowMap));
 					if (llmLoadedSkills.some(s => s.scripts.length > 0)) toolsBundle.push(skillScriptTool);
 
 					// Let the model search the selected index on demand.
@@ -2654,9 +2654,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					systemPrompt += buildSkillSystemPrompt(apiLoadedSkills);
 				}
 				if (apiLoadedSkills.some(s => !s.instructions)) tools.push(readSkillTool);
-				if (apiLoadedSkills.some(s => s.workflows.length > 0)) {
-					tools.push(skillWorkflowTool);
-				}
+				const apiSkillWorkflowMap = collectSkillWorkflows(apiLoadedSkills);
+				if (apiSkillWorkflowMap.size > 0) tools.push(buildSkillWorkflowTool(apiSkillWorkflowMap));
 				if (apiLoadedSkills.some(s => s.scripts.length > 0)) {
 					tools.push(skillScriptTool);
 				}
@@ -2671,7 +2670,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// date and time (computed per request so it survives midnight).
 				systemPrompt += capabilities.promptSuffix;
 
-				const apiSkillWorkflowMap = collectSkillWorkflows(apiLoadedSkills);
 				const apiSkillScriptMap = collectSkillScripts(apiLoadedSkills);
 				const apiMcpApps: McpAppInfo[] = [];
 
@@ -3002,9 +3000,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (toolsEnabled && hasActiveVaultSkill) tools.push(readSkillTool);
 
 					// Add run_skill_workflow tool if any active skill has workflows
-					if (toolsEnabled && loadedSkillsList.some(s => s.workflows.length > 0)) {
-						tools.push(skillWorkflowTool);
-					}
+					const skillWorkflowMap = collectSkillWorkflows(toolsEnabled ? loadedSkillsList : []);
+					if (skillWorkflowMap.size > 0) tools.push(buildSkillWorkflowTool(skillWorkflowMap));
 
 					// Add run_skill_script tool if any active skill has scripts
 					if (toolsEnabled && loadedSkillsList.some(s => s.scripts.length > 0)) {
@@ -3029,8 +3026,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					// Track MCP Apps with UI for message display
 					const collectedMcpApps: McpAppInfo[] = [];
 
-					// Build skill workflow/script maps for tool execution
-					const skillWorkflowMap = collectSkillWorkflows(loadedSkillsList);
 					const skillScriptMap = collectSkillScripts(loadedSkillsList);
 
 					// Combined tool executor that routes to Obsidian, MCP, or Skill Workflow/Script based on tool name

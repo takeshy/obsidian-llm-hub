@@ -1,11 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, type LlmHubSettings } from "src/types";
+import { TFile } from "obsidian";
+import { WorkflowExecutor } from "../workflow/executor";
+import type { ToolDefinition } from "src/types";
 import type { LlmHubPlugin } from "src/plugin";
 
-const captures = vi.hoisted(() => ({ tools: [] as string[], context: null as unknown }));
+const captures = vi.hoisted(() => ({
+  tools: [] as string[], context: null as unknown, ids: undefined as string[] | undefined,
+  execute: undefined as undefined | ((name: string, args: Record<string, unknown>) => Promise<unknown>),
+}));
+vi.mock("obsidian", async importOriginal => ({
+  ...await importOriginal<typeof import("obsidian")>(), parseYaml: JSON.parse,
+}));
 vi.mock("src/core/gemini", () => ({
   GeminiClient: class {
-    async *chatWithToolsStream(_messages: unknown, tools: Array<{ name: string }>) {
+    async *chatWithToolsStream(_messages: unknown, tools: ToolDefinition[], _system: string, execute: typeof captures.execute) {
+      captures.ids = tools.find(tool => tool.name === "run_skill_workflow")?.parameters.properties.workflowId.enum;
+      captures.execute = execute;
       captures.tools = tools.map(tool => tool.name);
       yield { type: "text", content: "answered" };
       yield { type: "done" };
@@ -17,7 +28,13 @@ vi.mock("src/vault/toolExecutor", () => ({
   HOST_EXECUTES_RAG_SYNC_STATUS: false,
   createToolExecutor: (_app: unknown, context: unknown) => { captures.context = context; return async () => ({}); },
 }));
-vi.mock("src/core/skillsLoader", () => ({ discoverSkills: async () => [], loadSkill: vi.fn(), buildSkillSystemPrompt: vi.fn(), collectSkillScripts: () => new Map(), collectSkillWorkflows: () => new Map() }));
+vi.mock("src/core/skillsLoader", async importOriginal => ({
+  ...await importOriginal<typeof import("src/core/skillsLoader")>(),
+  discoverSkills: async () => [{
+    name: "kobun", folderPath: "skills/kobun", skillFilePath: "skills/kobun/SKILL.md",
+    description: "", scripts: [], workflows: [{ path: "workflows/workflow.md", description: "Translate" }],
+  }],
+}));
 import { HeadlessConversationRunner } from "./headlessConversation";
 
 function fixture() {
@@ -50,4 +67,34 @@ describe("external conversation Vault scope", () => {
     const plugin = fixture();
     await expect(new HeadlessConversationRunner(plugin.app, plugin, { model: "", systemPrompt: "", vaultFolders: ["Research"] }, new AbortController().signal).generate({ ...conversation(), model: "codex-cli" })).rejects.toThrow("API model");
   });
+});
+
+it("offers registered workflow IDs and resolves short IDs only for unscoped Headless conversations", async () => {
+  const plugin = fixture();
+  const file = Object.assign(new TFile(), { path: "skills/kobun/workflows/workflow.md" });
+  const read = vi.fn(async () => "```workflow\n" + JSON.stringify({
+    nodes: [{ id: "copy", type: "variable", name: "result", value: "{{text}}" }],
+  }) + "\n```");
+  Object.assign(plugin.app.vault, { getAbstractFileByPath: (path: string) => path === file.path ? file : null, read });
+  plugin.settings.cloudVaultToolAllowedFolders = ["Allowed"];
+  const run = (vaultFolders?: string[]) => new HeadlessConversationRunner(plugin.app, plugin,
+    { model: "", systemPrompt: "", vaultFolders }, new AbortController().signal)
+    .generate({ ...conversation(), activeSkillPaths: ["skills/kobun"] });
+  const args = { workflowId: "kobun/workflow", variables: '{"text":"春"}' };
+  const execute = vi.spyOn(WorkflowExecutor.prototype, "execute");
+  try {
+    await run();
+    expect(captures.ids).toEqual(["kobun/workflows_workflow"]);
+    expect(await captures.execute!("run_skill_workflow", args)).toMatchObject({
+      success: true, workflowId: "kobun/workflows_workflow", variables: { result: "春" },
+    });
+    expect(execute.mock.calls[0][3]?.vaultToolAllowedFolders).toEqual(["Allowed"]);
+    await run(["Allowed"]);
+    expect(captures.tools).not.toContain("run_skill_workflow");
+    expect(await captures.execute!("run_skill_workflow", args)).toHaveProperty("error");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+  } finally {
+    execute.mockRestore();
+  }
 });

@@ -4,13 +4,13 @@ import type { Message, ToolDefinition, ModelType, ProviderContinuation, WebSearc
 import { isApiProviderModel, getApiProviderId, getApiProviderModelName, getDefaultModel, getGeminiApiKey, isLocalLlmModel, getLocalLlmConfig, SKILLS_FOLDER } from "../types";
 import { getEnabledVaultTools } from "obsidian-llm-hub-common/core";
 import { HOST_EXECUTES_RAG_SYNC_STATUS } from "src/vault/toolExecutor";
-import { readSkillTool, skillScriptTool, skillWorkflowTool, executeReadSkillTool, READ_SKILL_TOOL_NAME } from "./skillTools";
+import { readSkillTool, skillScriptTool, buildSkillWorkflowTool, executeReadSkillTool, READ_SKILL_TOOL_NAME } from "./skillTools";
 import { GET_WORKFLOW_SPEC_TOOL, GET_WORKFLOW_SPEC_TOOL_NAME, handleGetWorkflowSpec } from "../workflow/workflowSpec";
 import { createToolExecutor } from "../vault/toolExecutor";
-import { discoverSkills, loadSkill, buildSkillSystemPrompt, collectSkillScripts, collectSkillWorkflows, type LoadedSkill, type SkillScriptRef, type SkillWorkflowRef } from "./skillsLoader";
+import { discoverSkills, loadSkill, readSkillBody, buildSkillSystemPrompt, collectSkillScripts, collectSkillWorkflows, type LoadedSkill, type SkillScriptRef, type SkillWorkflowRef } from "./skillsLoader";
 import { getInterpreter, runScript } from "./scriptRunner";
 import { parseWorkflowFromMarkdown } from "../workflow/parser";
-import { WorkflowExecutor } from "../workflow/executor";
+import { WorkflowExecutor, resolveSkillWorkflowId } from "../workflow/executor";
 import type { PromptCallbacks } from "../workflow/types";
 import type { EditConfirmationResult } from "../ui/components/workflow/EditConfirmationModal";
 import { TFile } from "obsidian";
@@ -107,6 +107,9 @@ export class HeadlessConversationRunner {
       }
     }
 
+    const isCliModel = model === "antigravity-cli" || model === "claude-cli" || model === "codex-cli";
+    const markerMode = isCliModel || isLocalLlmModel(model);
+
     // Load active folder skills
     const loadedSkills: LoadedSkill[] = [];
     const activeSkillPaths = conversation.activeSkillPaths || [];
@@ -115,17 +118,18 @@ export class HeadlessConversationRunner {
       for (const path of activeSkillPaths) {
         const meta = allSkills.find(s => s.folderPath === path);
         if (meta) {
-          loadedSkills.push(loadSkill(this.app, meta));
+          const skill = loadSkill(this.app, meta);
+          // Headless marker responses get no follow-up round for [READ_SKILL].
+          loadedSkills.push(markerMode && !skill.instructions && skill.workflows.length
+            ? await readSkillBody(this.app, meta)
+            : skill);
         }
       }
     }
 
-    // Route to correct provider
-    const isCliModel = model === "antigravity-cli" || model === "claude-cli" || model === "codex-cli";
-
     // Inject skill system prompt
     if (loadedSkills.length > 0) {
-      systemPrompt += buildSkillSystemPrompt(loadedSkills, { cliMode: isCliModel || isLocalLlmModel(model) });
+      systemPrompt += buildSkillSystemPrompt(loadedSkills, { cliMode: markerMode });
     }
 
     // Build vault tools
@@ -143,7 +147,7 @@ export class HeadlessConversationRunner {
       tools.push(skillScriptTool);
     }
     if (workflowMap.size > 0) {
-      tools.push(skillWorkflowTool);
+      tools.push(buildSkillWorkflowTool(workflowMap));
     }
     if (!scoped) tools.push(GET_WORKFLOW_SPEC_TOOL);
 
@@ -611,7 +615,7 @@ export class HeadlessConversationRunner {
   }
 
   private async executeSkillWorkflow(
-    workflowId: string,
+    requestedId: string,
     variablesJson: string | undefined,
     workflowMap: Map<string, { skill: LoadedSkill; workflowRef: SkillWorkflowRef; vaultPath: string }>,
     options?: {
@@ -619,6 +623,7 @@ export class HeadlessConversationRunner {
     },
   ): Promise<Record<string, unknown>> {
     this.checkActive();
+    const workflowId = resolveSkillWorkflowId(requestedId, workflowMap);
     const entry = workflowMap.get(workflowId);
     if (!entry) {
       const available = [...workflowMap.keys()].join(", ");
@@ -685,6 +690,7 @@ export class HeadlessConversationRunner {
       const errorLog = result.context.logs.find(l => l.status === "error");
       return {
         success: !errorLog,
+        workflowId,
         variables: outputVars,
         ...(errorLog ? { error: errorLog.message } : {}),
       };

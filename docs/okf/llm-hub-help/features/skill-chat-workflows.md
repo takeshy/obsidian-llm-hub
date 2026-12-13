@@ -25,9 +25,9 @@ Autocomplete shows matching skill folder names. The folder name is used, not nec
 
 Built-in skills are fully inlined into the system prompt with instructions, references, and workflow / script listings.
 
-Vault skills are intentionally lightweight in the initial prompt. The model sees the skill name, description, and `SKILL.md` path. It must call `read_note` on `SKILL.md` before invoking workflows or scripts because their IDs, descriptions, and required input variables live in the `skill-capabilities` block.
+Chat lists Vault skills by name and description. Call `read_skill` with the active skill name to load instructions, references, registered workflow IDs and input variables. Use the exact `workflowId` returned for the desired path. This also applies when Live uses the current chat settings.
 
-In CLI and local-LLM mode, vault tools such as `read_note` are unavailable. The model instead emits text markers on their own line: `[READ_SKILL: skillName]` to load `SKILL.md`, `[RUN_WORKFLOW: workflowId]({"key": "value"})` to execute a workflow, and `[RUN_SCRIPT: scriptId](["arg1"])` to execute a script. Results are fed back as a follow-up message.
+CLI and local models that use text markers can emit `[READ_SKILL: skillName]` on its own line to load the skill and its registered workflow IDs. Use `[RUN_WORKFLOW: workflowId]({"key": "value"})` to execute a workflow and `[RUN_SCRIPT: scriptId](["arg1"])` to execute a script.
 
 # run_skill_workflow
 
