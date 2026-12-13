@@ -113,12 +113,16 @@ Talk directly with **Gemini** or **OpenAI** by voice. Live has its own provider,
 
 1. In provider settings, enter a **Gemini** or **OpenAI** API key and click **Save**. Verification, fetching models, and enabling text-chat models are optional for Live.
 2. Click the **microphone in the chat header**, then choose the Live **Provider**, **Model**, and **Voice**.
-3. Choose chat context, Vault reading, Vault writing, and a RAG index independently using the options below.
+3. Choose whether to turn on **Use current chat settings**. Leave it off to configure Live separately, or turn it on to use your chat model, skills, and tools.
 4. Click **Start conversation**. Setup closes and the existing chat sidebar shows the transcript as you speak. Use the controls below the messages to **Mute** / **Unmute**, **Stop**, or **End conversation**.
 
-![OpenAI call settings with vault writing enabled and auto-approval scoped to the work/ folder](docs/images/llm_live.png)
+<img src="docs/images/llm_live.png" width="600" alt="OpenAI Live with Chat context enabled, Use current chat settings unchecked, and Vault access, Web search, and RAG off">
 
-Enable **Use current chat settings** in Call settings to use the current chat model for tasks while the Live model handles conversation. Check the displayed Vault permissions, auto-approval target, skills, MCP servers and search settings before starting. For example, ask “Run my weekly review workflow” with its skill enabled. Chat handles the request with its usual tools and approvals, and sends its text result back to the voice provider. Both models may incur charges. The chat and call share recent history. Leave the option off to use Live’s independent tool settings.
+**Share recent messages only.** In the OpenAI example above, **Chat context** lets Live follow the conversation. Vault reading and writing, Web search, and RAG are all off. Chat skills and MCP servers stay unavailable in this mode.
+
+**Run a skill by voice.** Select the skill in chat, then turn on **Use current chat settings** in **Call settings**. Review the chat model, Vault permissions, auto-approval target, skills, MCP servers, and search settings before starting. For example, with a weekly review skill enabled, say “Run my weekly review workflow.” Live handles the conversation and passes the task to chat, which uses its usual tools and approvals. The models share recent history, and chat sends the text result to the voice provider. Both models may incur charges.
+
+With **Use current chat settings** off, you can choose each Live option independently.
 
 | Option | What it enables |
 |--------|-----------------|
