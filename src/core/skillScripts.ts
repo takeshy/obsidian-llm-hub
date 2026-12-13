@@ -2,7 +2,7 @@
 // shared by Chat and the Dashboard Hub Timeline answers.
 import { TFile } from "obsidian";
 import type { LlmHubPlugin } from "src/plugin";
-import { processSkillMarkers, type SkillMarkerResult } from "obsidian-llm-hub-common/workflow";
+import { processSkillMarkers, type SkillMarkerResult, type LiveWorkflowOptions } from "obsidian-llm-hub-common/workflow";
 import { collectSkillScripts, type LoadedSkill, type SkillScriptRef } from "./skillsLoader";
 import { getInterpreter, runScript } from "./scriptRunner";
 
@@ -14,11 +14,12 @@ export function runSkillMarkers(
 	content: string,
 	skills: LoadedSkill[],
 	signal?: AbortSignal,
-	options?: { vaultToolAllowedFolders?: string[] },
+	options?: { vaultToolAllowedFolders?: string[]; live?: LiveWorkflowOptions },
 ): Promise<SkillMarkerResult> {
 	const scripts = collectSkillScripts(skills);
 	return processSkillMarkers(plugin.app, content, skills, {
 		signal,
+		live: options?.live,
 		vaultToolAllowedFolders: options?.vaultToolAllowedFolders,
 		runScript: (scriptId, argsJson) => executeSkillScript(plugin, scriptId, argsJson, scripts),
 	});

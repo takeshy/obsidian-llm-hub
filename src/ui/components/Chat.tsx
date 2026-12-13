@@ -123,6 +123,7 @@ import { executeReadOkfDocumentTool, READ_OKF_DOCUMENT_TOOL, READ_OKF_DOCUMENT_T
 import { promptForValue } from "./workflow/ValuePromptModal";
 import { t } from "src/i18n";
 import { getLiveProviders } from "src/core/live/live-session";
+import type { LiveWorkflowOptions } from "obsidian-llm-hub-common/workflow";
 import { LiveAgentTurn } from "./liveAgentTurn";
 import LiveConversation from "./LiveConversation";
 import { LiveChatHistory } from "./liveChatHistory";
@@ -1627,7 +1628,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 									args.variables as string | undefined,
 									skillWorkflowMap,
 									// A CLI provider already runs with the user's own permissions.
-									{ vaultToolAllowedFolders: undefined },
+									{ vaultToolAllowedFolders: undefined, live: agent?.live },
 								);
 							}
 							if (name === "run_skill_script" && skillScriptMap.size > 0) {
@@ -1798,7 +1799,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 						// Execute any skill markers in this iteration's output
 						const markerResult = !isCodexCli && cliLoadedSkills.length > 0
-							? await runSkillMarkers(plugin, iterationContent, cliLoadedSkills, abortController.signal)
+							? await runSkillMarkers(plugin, iterationContent, cliLoadedSkills, abortController.signal, { live: agent?.live })
 							: { processedContent: iterationContent, followUpMessage: undefined, aborted: false };
 
 						// Append this iteration's processed content to accumulated display
@@ -2119,7 +2120,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 								args.workflowId as string,
 								args.variables as string | undefined,
 								openCodeSkillWorkflowMap,
-								{ vaultToolAllowedFolders: plugin.settings.cloudVaultToolAllowedFolders },
+								{ vaultToolAllowedFolders: plugin.settings.cloudVaultToolAllowedFolders, live: agent?.live },
 							);
 						}
 						if (name === "run_skill_script" && openCodeSkillScriptMap.size > 0) {
@@ -2231,6 +2232,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						}
 						if (name === "run_skill_workflow" && llmSkillWorkflowMap.size > 0) {
 							return await runSkillWorkflow(plugin.app, args.workflowId as string, args.variables as string | undefined, llmSkillWorkflowMap, {
+								live: agent?.live,
 								vaultToolAllowedFolders: settings.cloudVaultToolAllowedFolders,
 							});
 						}
@@ -2426,6 +2428,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 					const markerResult = llmLoadedSkills.length > 0
 						? await runSkillMarkers(plugin, iterationContent, llmLoadedSkills, abortController.signal, {
+							live: agent?.live,
 							vaultToolAllowedFolders: plugin.settings.cloudVaultToolAllowedFolders,
 						})
 						: { processedContent: iterationContent, followUpMessage: undefined, aborted: false };
@@ -2684,6 +2687,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 					if (name === "run_skill_workflow" && apiSkillWorkflowMap.size > 0) {
 						return await runSkillWorkflow(plugin.app, args.workflowId as string, args.variables as string | undefined, apiSkillWorkflowMap, {
+							live: agent?.live,
 							vaultToolAllowedFolders: settings.cloudVaultToolAllowedFolders,
 						});
 					}
@@ -3052,6 +3056,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 									args.variables as string | undefined,
 									skillWorkflowMap,
 									{
+										live: agent?.live,
 										vaultToolAllowedFolders: shouldLimitLlmVaultTools(allowedModel)
 											? settings.cloudVaultToolAllowedFolders
 											: undefined,
@@ -3551,14 +3556,14 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		inputAreaRef.current?.focus();
 	}, []);
 
-	const runLiveAgent = async (prompt: string, signal: AbortSignal) => {
+	const runLiveAgent = async (prompt: string, live: LiveWorkflowOptions) => {
 		const call = liveCallRef.current;
 		if (!call?.started || isLoading || liveAgentRef.current) throw new Error("Chat is unavailable or busy.");
 		const current = () => liveCallRef.current?.history === call.history && getCurrentChatId() === call.chatId;
 		let feedback = false;
 		while (current()) {
-			signal.throwIfAborted();
-			const agent = new LiveAgentTurn(call.history, signal, current, feedback);
+			live.signal.throwIfAborted();
+			const agent = new LiveAgentTurn(call.history, live, current, feedback);
 			liveAgentRef.current = agent;
 			try {
 				await sendMessage(prompt, undefined, undefined, agent);

@@ -122,6 +122,8 @@ Talk directly with **Gemini** or **OpenAI** by voice. Live has its own provider,
 
 **Run a skill by voice.** Select the skill in chat, then turn on **Use current chat settings** in **Call settings**. Review the chat model, Vault permissions, auto-approval target, skills, MCP servers, and search settings before starting. For example, with a weekly review skill enabled, say “Run my weekly review workflow.” Live handles the conversation and passes the task to chat, which uses its usual tools and approvals. The models share recent history, and chat sends the text result to the voice provider. Both models may incur charges.
 
+**Show workflow progress** is off by default for each Live call. Turn it on to see the progress window when a skill runs a workflow. Required prompts and approvals still appear, and workflow history is saved either way.
+
 With **Use current chat settings** off, you can choose each Live option independently.
 
 | Option | What it enables |
