@@ -1,3 +1,5 @@
+/* global require -- The desktop branch loads the bundled stdio client on demand. */
+import { availableMcpServers } from "src/core/platformCapabilities";
 import { DEFAULT_WEB_SEARCH_SETTINGS } from "obsidian-llm-hub-common/core";
 import { configureMcpClientInfo, configureMcpStdioClient } from "obsidian-llm-hub-common/mcp";
 import { configureAgentPluginBase } from "obsidian-llm-hub-common/skills";
@@ -316,21 +318,22 @@ export class LlmHubPlugin extends Plugin {
       getDecisionModelOptions: () => getRagDecisionModels(this.settings),
       getModelOptions: () => getWorkflowModelOptions(this.settings),
       getCurrentModel: () => this.getSelectedModel(),
-      getLastWorkflowModel: () => this.settings.lastAIWorkflowModel,
+      getLastWorkflowModel: () => Platform.isMobile && !this.settings.lastAIWorkflowModel?.startsWith("api:")
+        ? undefined : this.settings.lastAIWorkflowModel,
       setLastWorkflowModel: (model) => {
         this.settings.lastAIWorkflowModel = model;
         void this.saveSettings();
       },
-      getRagSettingNames: () => Object.keys(this.workspaceState.ragSettings || {}),
+      getRagSettingNames: () => this.getRagSettingNames(),
       getRagSearchOptions: (name) => {
-        const settingName = name === undefined ? this.workspaceState.selectedRagSetting : name;
+        const settingName = name === undefined ? this.getSelectedRagSettingName() : name;
         const setting = settingName ? this.getRagSetting(settingName) : null;
         return {
           jevEnabled: Boolean(getJevRagMode(setting) === "rerank" && getRagDecisionConfig(this.settings)),
           searchUntilFound: setting?.searchUntilFound ?? false,
         };
       },
-      getMcpServerNames: () => (this.settings.mcpServers || []).map(server => server.name),
+      getMcpServerNames: () => availableMcpServers(this.settings.mcpServers).map(server => server.name),
       getWorkflowSpecification: () => getWorkflowSpecification(buildWorkflowSpecContext(this)),
       getWorkspaceFolder: () => this.settings.workspaceFolder,
       getSkillsFolder: () => this.settings.skillsFolder || SKILLS_FOLDER,
@@ -360,7 +363,7 @@ export class LlmHubPlugin extends Plugin {
         handleCommandNode(node, context, app, this, callbacks, traceId, abortSignal),
       runMcpNode: runWorkflowMcpNode,
       runDecisionNode: request => handleDecisionNode(request, this),
-      runShellNode: ({ node, context, app }) => handleShellNode(node, context, app),
+      runShellNode: Platform.isMobile ? undefined : ({ node, context, app }) => handleShellNode(node, context, app),
       runRagSyncNode: ({ node, context, app }) => handleRagSyncNode(node, context, app, this),
       tracing,
     });
@@ -509,11 +512,13 @@ export class LlmHubPlugin extends Plugin {
       (leaf) => new CryptView(leaf, this)
     );
 
-    // Register terminal view for full TTY CLI sessions
-    this.registerView(
-      CLI_TERMINAL_VIEW_TYPE,
-      (leaf) => new CliTerminalView(leaf, this)
-    );
+    if (!Platform.isMobile) {
+      // Register terminal view for full TTY CLI sessions
+      this.registerView(
+        CLI_TERMINAL_VIEW_TYPE,
+        (leaf) => new CliTerminalView(leaf, this)
+      );
+    }
 
     // Register .encrypted extension so Obsidian opens these files in CryptView
     // Wrapped in try-catch to avoid conflict when another plugin already registered this extension
@@ -602,14 +607,16 @@ export class LlmHubPlugin extends Plugin {
       },
     });
 
-    // Add command to open a real TTY-backed CLI terminal in the vault root
-    this.addCommand({
-      id: "open-cli-terminal",
-      name: "Open CLI terminal",
-      callback: () => {
-        void this.activateCliTerminalView();
-      },
-    });
+    if (!Platform.isMobile) {
+      // Add command to open a real TTY-backed CLI terminal in the vault root
+      this.addCommand({
+        id: "open-cli-terminal",
+        name: "Open CLI terminal",
+        callback: () => {
+          void this.activateCliTerminalView();
+        },
+      });
+    }
 
     // Add command to show edit history
     this.addCommand({
@@ -1032,6 +1039,10 @@ export class LlmHubPlugin extends Plugin {
     );
   }
 
+  getSelectedRagSettingName(): string | null {
+    return this.wsManager.getSelectedRagSettingName();
+  }
+
   getSelectedRagSetting(): RagSetting | null {
     return this.wsManager.getSelectedRagSetting();
   }
@@ -1129,7 +1140,7 @@ export class LlmHubPlugin extends Plugin {
     initLangfuse(this.settings.langfuse);
 
     // Initialize CLI provider manager
-    initCliProviderManager();
+    if (!Platform.isMobile) initCliProviderManager();
 
     // Initialize edit history manager
     const editHistorySettings = this.settings.editHistory || DEFAULT_EDIT_HISTORY_SETTINGS;
@@ -1140,7 +1151,7 @@ export class LlmHubPlugin extends Plugin {
     localRag.workspaceFolder = this.settings.workspaceFolder || DEFAULT_WORKSPACE_FOLDER;
     void localRag.load(
       this.app,
-      Object.keys(this.workspaceState.ragSettings),
+      this.getRagSettingNames(),
       this.workspaceState.ragSettings
     );
 
@@ -1164,6 +1175,7 @@ export class LlmHubPlugin extends Plugin {
   }
 
   async activateCliTerminalView(): Promise<void> {
+    if (Platform.isMobile) return;
     const { workspace } = this.app;
     let leaf: WorkspaceLeaf | null = null;
 

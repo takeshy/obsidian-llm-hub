@@ -96,8 +96,6 @@ export const ja: Record<string, string> = {
   "settings.webSearch.apiKey": "{{name}} APIキー",
   "settings.webSearch.apiKey.desc": "認証情報の保存設定（プラグインファイル／端末のSecretStorage）に従います。",
 
-  "input.hideContext": "モデル・スキル表示を隠す",
-  "input.showContext": "モデル・スキル表示を戻す",
   // Settings - Credential storage
   "settings.credentialStorage": "認証情報の保存先",
   "settings.credentialStorage.mode": "APIキーの保存先",
@@ -201,6 +199,9 @@ export const ja: Record<string, string> = {
 
   // Settings - API Providers
   "settings.apiProviders": "APIプロバイダー",
+  "settings.apiProviders.mobile": "Gemini、OpenAI、Anthropic、OpenRouter、Grok、互換 API に直接接続します。モバイルではデスクトップのプロキシ設定は適用されません。回答は受信後にまとめて表示します。",
+  "settings.ragMode.mobile": "Vault 内のファイルから索引を作成するか、既存の Vault 内索引を結合します。",
+  "chat.configMobile": "設定 → LLM Hub → APIプロバイダーでプロバイダーを追加し、API キーを検証してチャットモデルを有効にしてください。",
   "settings.apiProviders.desc": "OpenAI互換APIプロバイダーに接続（OpenAI、OpenRouter、Grokなど）",
   "settings.apiProviderAdd": "プロバイダーを追加",
   "settings.apiProviderEdit": "プロバイダーを編集",

@@ -1,6 +1,7 @@
+import { availableMcpServers } from "src/core/platformCapabilities";
 import type { CommandNodeResult } from "obsidian-llm-hub-common/workflow";
 import { attachmentsFromVariables, buildRegenerationPrompt } from "obsidian-llm-hub-common/workflow";
-import { App } from "obsidian";
+import { App, Platform } from "obsidian";
 import type { LlmHubPlugin } from "../../plugin";
 import { GeminiClient, getGeminiClient } from "../../core/gemini";
 import { PersistentCliSession } from "../../core/cliProvider";
@@ -164,6 +165,9 @@ export async function handleCommandNode(
   let model = normalizeDeprecatedModelIdentifier(modelName || plugin.getSelectedModel()) as import("../../types").ModelType;
   let geminiProviderConfig: typeof plugin.settings.apiProviders[number] | null = null;
 
+  if (Platform.isMobile && (isLocalLlmModel(model) || model === "antigravity-cli" || model === "claude-cli" || model === "codex-cli")) {
+    throw new Error("CLI and local models are unavailable on mobile. Select an API provider model.");
+  }
   if (model === "claude-cli") {
     throw new Error("Claude CLI is not supported in workflows. Register Claude as an Anthropic API Provider and select that model instead.");
   }
@@ -181,6 +185,7 @@ export async function handleCommandNode(
     if (activeProvider) {
       model = `api:${activeProvider.id}:${activeProvider.enabledModels[0]}` as import("../../types").ModelType;
     } else {
+      if (Platform.isMobile) throw new Error("Configure an API provider for mobile workflows.");
       const activeLocal = (plugin.settings.localLlmConfigs ?? []).find(c => c.verified && c.enabled !== false);
       const localFirstModel = activeLocal && (activeLocal.enabledModels?.[0] ?? activeLocal.model);
       if (activeLocal && localFirstModel) {
@@ -409,7 +414,7 @@ export async function handleCommandNode(
       let apiMcpToolExecutor: ReturnType<typeof createMcpToolExecutor> | null = null;
 
       if (apiEnabledMcpNames.length > 0 && plugin.settings.mcpServers) {
-        const enabledServers = plugin.settings.mcpServers.filter(
+        const enabledServers = availableMcpServers(plugin.settings.mcpServers).filter(
           server => apiEnabledMcpNames.includes(server.name)
         );
         if (enabledServers.length > 0) {
@@ -604,7 +609,7 @@ export async function handleCommandNode(
     // Fetch MCP tools from specified servers
     let mcpTools: McpToolDefinition[] = [];
     if (enabledMcpServerNames.length > 0 && plugin.settings.mcpServers) {
-      const enabledServers = plugin.settings.mcpServers.filter(
+      const enabledServers = availableMcpServers(plugin.settings.mcpServers).filter(
         server => enabledMcpServerNames.includes(server.name)
       );
       if (enabledServers.length > 0) {
@@ -650,7 +655,7 @@ export async function handleCommandNode(
     }
   } else if (!isImageModel && enabledMcpServerNames.length > 0 && plugin.settings.mcpServers) {
     // vaultToolMode is "none" but MCP servers are specified
-    const enabledServers = plugin.settings.mcpServers.filter(
+    const enabledServers = availableMcpServers(plugin.settings.mcpServers).filter(
       server => enabledMcpServerNames.includes(server.name)
     );
     if (enabledServers.length > 0) {

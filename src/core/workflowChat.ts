@@ -1,3 +1,4 @@
+import { Platform } from "obsidian";
 import { AntigravityCliProvider, CodexCliProvider } from "src/core/cliProvider";
 import { GeminiClient } from "src/core/gemini";
 import { openaiChatWithToolsStream } from "src/core/openaiProvider";
@@ -30,6 +31,9 @@ async function* streamProviderChat(
   request: WorkflowChatRequest,
 ): AsyncGenerator<import("src/types").StreamChunk> {
     const selectedModel = (request.model || plugin.getSelectedModel()) as ModelType;
+    if (Platform.isMobile && !isApiProviderModel(selectedModel)) {
+      throw new Error("Select an API provider model for mobile workflows.");
+    }
     const isCliModel = selectedModel === "antigravity-cli" || selectedModel === "codex-cli";
     const { systemPrompt, userPrompt, traceId } = request;
     const attachments = request.attachments as Attachment[] | undefined;

@@ -1,3 +1,4 @@
+import { getAvailableModels } from "src/core/availableModels";
 import { getRagDecisionConfig } from "src/core/ragDecision";
 import { RagSearchModeBadge, RagSearchResultMeta } from "obsidian-llm-hub-common/chat";
 import { useState, useEffect, useRef, useCallback, useId } from "react";
@@ -16,11 +17,11 @@ import Plus from "lucide-react/dist/esm/icons/plus";
 import Undo2 from "lucide-react/dist/esm/icons/undo-2";
 import X from "lucide-react/dist/esm/icons/x";
 import Sparkles from "lucide-react/dist/esm/icons/sparkles";
-import { Modal, Notice, Platform } from "obsidian";
+import { Modal, Notice } from "obsidian";
 import { RagChunkEditModal } from "./RagChunkEditModal";
 import type { LlmHubPlugin } from "src/plugin";
-import type { Attachment, ModelType, ModelInfo, Message } from "src/types";
-import { getGeminiApiKey, DEFAULT_RAG_SETTING, CLI_MODEL, CLAUDE_CLI_MODEL, CODEX_CLI_MODEL, localLlmDisplayName } from "src/types";
+import type { Attachment, ModelType, Message } from "src/types";
+import { getGeminiApiKey, DEFAULT_RAG_SETTING } from "src/types";
 import { TFile } from "obsidian";
 import { getLocalRagStore, extractPdfPages, loadRagMediaAttachments, searchLocalRagResults, type LocalRagSearchResult, type RagMediaReference } from "src/core/localRagStore";
 import { getJevRagMode } from "src/core/jevRagFilter";
@@ -69,45 +70,11 @@ function encodeUtf8Base64(value: string): string {
   return btoa(binary);
 }
 
-function getAvailableModels(plugin: LlmHubPlugin): ModelInfo[] {
-  const cliConfig = plugin.settings.cliConfig;
-  const enabledApiProviders = !Platform.isMobile ? plugin.settings.apiProviders.filter(p => p.enabled && p.verified) : [];
-  return [
-    ...enabledApiProviders.flatMap(p =>
-      p.enabledModels.map(m => ({
-        name: `api:${p.id}:${m}` as ModelType,
-        displayName: `${p.name} (${m})`,
-        description: `${p.type} API provider`,
-        isCliModel: false,
-        providerName: p.name,
-      }))
-    ),
-    ...(!Platform.isMobile && cliConfig.cliVerified ? [CLI_MODEL] : []),
-    ...(!Platform.isMobile && cliConfig.claudeCliVerified ? [CLAUDE_CLI_MODEL] : []),
-    ...(!Platform.isMobile && cliConfig.codexCliVerified ? [CODEX_CLI_MODEL] : []),
-    ...(!Platform.isMobile
-      ? (plugin.settings.localLlmConfigs ?? [])
-          .filter(c => c.verified && c.enabled !== false)
-          .flatMap(c => {
-            const models = (c.enabledModels && c.enabledModels.length > 0)
-              ? c.enabledModels
-              : (c.model ? [c.model] : []);
-            return models.map(m => ({
-              name: `local-llm:${c.id}:${m}` as ModelType,
-              displayName: localLlmDisplayName(c, m),
-              description: `Local LLM (${c.framework})`,
-              isCliModel: true,
-            }));
-          })
-      : []),
-  ];
-}
-
 export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWithResults }: SearchPanelProps) {
   const [query, setQuery] = useState("");
   const [ragSettingNames, setRagSettingNames] = useState<string[]>(plugin.getRagSettingNames());
   const [selectedRagSetting, setSelectedRagSetting] = useState<string>(
-    plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
+    () => ragSettingNames.find(name => name === plugin.workspaceState.selectedRagSetting) ?? ragSettingNames[0] ?? ""
   );
   const [results, setResults] = useState<LocalRagSearchResult[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
@@ -133,22 +100,20 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
   const pdfOriginalTexts = useRef<Map<number, string>>(new Map());
   const [refinedIndices, setRefinedIndices] = useState<Set<number>>(new Set());
   const [chunkBoundaries, setChunkBoundaries] = useState<Map<number, { first: string; last: string }>>(new Map());
-  const [refineModel, setRefineModel] = useState<ModelType | "">(plugin.workspaceState.selectedModel || "");
-  const availableModels = getAvailableModels(plugin);
+  const availableModels = getAvailableModels(plugin.settings);
+  const [refineModel, setRefineModel] = useState<ModelType | "">(
+    () => availableModels.find(model => model.name === plugin.workspaceState.selectedModel)?.name ?? ""
+  );
   const [isSearching, setIsSearching] = useState(false);
   const [isSavingJev, setIsSavingJev] = useState(false);
   const [, refreshSettings] = useState(0);
   const [hasSearched, setHasSearched] = useState(false);
   const [topK, setTopK] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.topK ?? DEFAULT_RAG_SETTING.topK;
   });
   const [scoreThreshold, setScoreThreshold] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.scoreThreshold ?? DEFAULT_RAG_SETTING.scoreThreshold;
   });
 
@@ -156,39 +121,27 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
   const [isSavingHybrid, setIsSavingHybrid] = useState(false);
   const [showRagConfig, setShowRagConfig] = useState(false);
   const [chunkSize, setChunkSize] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.chunkSize ?? DEFAULT_RAG_SETTING.chunkSize;
   });
   const [chunkOverlap, setChunkOverlap] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.chunkOverlap ?? DEFAULT_RAG_SETTING.chunkOverlap;
   });
   const [pdfChunkPages, setPdfChunkPages] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.pdfChunkPages ?? DEFAULT_RAG_SETTING.pdfChunkPages;
   });
   const [targetFolders, setTargetFolders] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.targetFolders?.join(", ") ?? "";
   });
   const [excludePatterns, setExcludePatterns] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return setting?.excludePatterns?.join("\n") ?? "";
   });
   const [searchFileExtensions, setSearchFileExtensions] = useState(() => {
-    const setting = plugin.getRagSetting(
-      plugin.workspaceState.selectedRagSetting ?? ragSettingNames[0] ?? ""
-    );
+    const setting = plugin.getRagSetting(selectedRagSetting);
     return (setting?.searchFileExtensions ?? []).join(", ");
   });
   const [ragSyncing, setRagSyncing] = useState(false);
@@ -507,7 +460,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
           let bytes: Uint8Array;
           let ext: string;
           if (isAbsolute) {
-            const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Buffer> } } }).require?.("fs");
+            const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Uint8Array> } } }).require?.("fs");
             const nodePath = (window as { require?: (id: string) => { extname: (p: string) => string } }).require?.("path");
             if (!fs || !nodePath) return;
             const buffer = await fs.promises.readFile(result.filePath);

@@ -31,7 +31,6 @@ import {
   resolveGeminiThinkingLevel,
   extractGeminiRagContexts,
   formatError,
-  geminiCorsFetch as corsFetch,
   messagesToGeminiContents,
   runGeminiInteractions,
   GeminiGenerationClient,
@@ -40,7 +39,8 @@ import {
   type GeminiToolMode,
   runGeminiGenerateContentTools,
 } from "obsidian-llm-hub-common/core";
-import { createProxyFetch } from "./proxyFetch";
+import { Platform } from "obsidian";
+import { buildSdkFetch } from "./providerFetch";
 
 // Default safety settings per Gemini best practices
 // Using BLOCK_MEDIUM_AND_ABOVE as a balanced default
@@ -70,23 +70,11 @@ export interface ChatWithToolsOptions {
 
 export { buildGeminiThinkingConfig };
 
-/**
- * Patch a GoogleGenAI instance so all SDK HTTP requests go through the proxy.
- * The SDK's ApiClient.apiCall uses global `fetch`; we override it to use our
- * CONNECT-tunnel fetch instead.
- */
-export function patchGeminiProxy(ai: GoogleGenAI, proxyUrl: string, proxyBypass?: string): void {
-  const proxyFetch = createProxyFetch(proxyUrl, proxyBypass);
-  try {
-    const client = (ai as unknown as { apiClient: { apiCall: (url: string, init: RequestInit) => Promise<Response> } }).apiClient;
-    if (client) {
-      client.apiCall = (url: string, init: RequestInit) => proxyFetch(url, init);
-    } else {
-      console.warn("[LLM Hub] Failed to patch Gemini SDK for proxy: apiClient not found. Proxy may not be applied.");
-    }
-  } catch (e) {
-    console.warn("[LLM Hub] Failed to patch Gemini SDK for proxy:", e);
-  }
+/** The models API and the Interactions API use separate HTTP clients in @google/genai. */
+export function configureGeminiFetch(ai: GoogleGenAI, proxyUrl?: string, proxyBypass?: string): void {
+  if (!Platform.isMobile && !proxyUrl) return;
+  const client = (ai as unknown as { apiClient: { apiCall: typeof fetch } }).apiClient;
+  client.apiCall = buildSdkFetch(proxyUrl, proxyBypass);
 }
 
 // The shared reducer consumes search results as deltas. Some SDK responses only
@@ -122,26 +110,18 @@ export class GeminiClient extends GeminiGenerationClient<ModelType> {
     });
     this.ai = ai;
 
-    // Proxy: tunnel all SDK requests through HTTP CONNECT proxy
-    if (proxyUrl) {
-      patchGeminiProxy(this.ai, proxyUrl, proxyBypass);
-    }
+    configureGeminiFetch(ai, proxyUrl, proxyBypass);
 
-    // Patch Interactions API client to bypass CORS.
-    // The Interactions API endpoint doesn't return CORS headers, so browser/Electron
-    // fetch blocks the request. Desktop uses Node.js https, mobile uses Obsidian's requestUrl.
-    // When a proxy is configured, use the proxy fetch instead so Interactions traffic
-    // also goes through the CONNECT tunnel.
-    try {
-      const interactions = this.ai.interactions;
-      const client = (interactions as unknown as { _client: { fetch: typeof fetch } })._client;
-      if (client) {
-        client.fetch = proxyUrl
-          ? createProxyFetch(proxyUrl, proxyBypass)
-          : corsFetch;
-      }
-    } catch {
-      // Fallback: global fetch
+    // The NextGen SDK passes a fully formed Request to this fetcher. The
+    // cached client is shared by create/get, including research requests.
+    const interactions = ai.interactions as unknown as {
+      getClient?: () => { _httpClient: { fetcher: typeof fetch } };
+      _client?: { fetch: typeof fetch };
+    };
+    if (interactions.getClient) {
+      interactions.getClient()._httpClient.fetcher = buildSdkFetch(proxyUrl, proxyBypass);
+    } else if (interactions._client) {
+      interactions._client.fetch = buildSdkFetch(proxyUrl, proxyBypass);
     }
   }
 
@@ -506,7 +486,7 @@ export async function verifyGeminiProvider(
 ): Promise<{ success: boolean; error?: string; models?: string[] }> {
   try {
     const ai = new GoogleGenAI({ apiKey });
-    if (proxyUrl) patchGeminiProxy(ai, proxyUrl, proxyBypass);
+    configureGeminiFetch(ai, proxyUrl, proxyBypass);
     const response = await ai.models.list();
     const models: string[] = [];
     for await (const model of response) {

@@ -11,21 +11,9 @@ import { createExternalSearchSession, searchError, type ExternalWebSearchOptions
 import Anthropic from "@anthropic-ai/sdk";
 import type { Attachment, Message, StreamChunk, ToolDefinition, WebSearchCitation } from "../types";
 import { calculateCost } from "./modelPricing";
-import { createProxyFetch, createNodeFetch } from "./proxyFetch";
+import { buildSdkFetch } from "./providerFetch";
 import { continuationMatches, WEB_SEARCH_COST_PER_REQUEST } from "./webSearch";
 import { dedupeAttachments, getToolResultAttachments, withoutToolResultAttachments } from "./toolResultAttachments";
-
-// Match openaiProvider.buildSdkFetch — see that file for rationale. Routes
-// through Node http on desktop to bypass CORS for Anthropic-compatible
-// gateways that don't set Access-Control-Allow-Origin.
-function buildSdkFetch(proxyUrl?: string, proxyBypass?: string): typeof fetch | undefined {
-  if (proxyUrl) return createProxyFetch(proxyUrl, proxyBypass);
-  try {
-    return createNodeFetch();
-  } catch {
-    return undefined;
-  }
-}
 
 function isThinkingParameterError(message: string): boolean {
   const lower = message.toLowerCase();
@@ -69,7 +57,7 @@ export async function verifyAnthropicProvider(
       apiKey,
       baseURL: baseUrl.replace(/\/+$/, ""),
       dangerouslyAllowBrowser: true,
-      ...(sdkFetch ? { fetch: sdkFetch } : {}),
+      fetch: sdkFetch,
     });
 
     const response = await client.models.list();
@@ -198,7 +186,7 @@ export async function* anthropicChatWithToolsStream(
     apiKey,
     baseURL: baseUrl.replace(/\/+$/, ""),
     dangerouslyAllowBrowser: true,
-    ...(sdkFetch ? { fetch: sdkFetch } : {}),
+    fetch: sdkFetch,
   });
 
   const anthropicTools: Anthropic.ToolUnion[] = [

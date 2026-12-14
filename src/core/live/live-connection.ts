@@ -1,12 +1,10 @@
-import { createNodeFetch, createProxyFetch } from "../proxyFetch";
+import { buildSdkFetch } from "../providerFetch";
 import type { LiveConnectionConfig, LiveOptions } from "./live-session";
 import { geminiLiveSetup } from "./gemini-live-config";
 import { openAILiveTools } from "./live-tool-definitions";
 
 function liveFetch(connection: LiveConnectionConfig): typeof fetch {
-  return connection.proxyUrl
-    ? createProxyFetch(connection.proxyUrl, connection.proxyBypass)
-    : createNodeFetch();
+  return buildSdkFetch(connection.proxyUrl, connection.proxyBypass);
 }
 
 async function checked(response: Response, secrets: string[]): Promise<Response> {

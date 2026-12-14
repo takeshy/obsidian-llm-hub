@@ -1,3 +1,4 @@
+/* global process -- The terminal is loaded only on desktop. */
 import { useEffect, useRef, useState } from "react";
 import { Notice, Platform } from "obsidian";
 import { Terminal } from "@xterm/xterm";

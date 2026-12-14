@@ -1,6 +1,6 @@
 import { getRagDecisionConfig, type RagDecisionSettings } from "./ragDecision";
 import { ChunkBm25Index, collectHybridCandidates, normalizeHybridSearchOptions, type HybridSearchOptions, type RagRetrievalSource } from "obsidian-llm-hub-common/core";
-import { type App, TFile, htmlToMarkdown } from "obsidian";
+import { type App, Platform, TFile, htmlToMarkdown } from "obsidian";
 import {
   generateEmbeddings,
   generateGeminiNativeEmbeddings,
@@ -205,6 +205,9 @@ class LocalRagStore {
   async load(app: App, settingNames: string[], ragSettings?: Record<string, RagSetting>): Promise<void> {
     this.app = app;
     if (ragSettings) {
+      this.externalPaths.clear();
+      this.sourceRagSettings.clear();
+      this.clearAll();
       for (const [name, setting] of Object.entries(ragSettings)) {
         if (setting.externalIndexPath) {
           this.externalPaths.set(name, setting.externalIndexPath);
@@ -212,6 +215,8 @@ class LocalRagStore {
         this.setSourceRagSettings(name, setting.sourceRagSettings);
       }
     }
+    // Mobile loads indexes on demand. Each 10k x 768 vector array alone takes ~30 MB.
+    if (Platform.isMobile) return;
     for (const settingName of settingNames) {
       await this.ensureLoaded(app, settingName);
     }
@@ -849,6 +854,7 @@ class LocalRagStore {
     }
 
     const externalPath = this.externalPaths.get(settingName);
+    if (Platform.isMobile && externalPath) return { index: null, vectors: null };
     const sourceNames = this.sourceRagSettings.get(settingName) ?? [];
     let index: LocalRagIndex | null;
     let vectors: Float32Array | null;
@@ -876,6 +882,8 @@ class LocalRagStore {
         ? await loadRagVectors(app, settingName, this.workspaceFolder)
         : null;
     }
+    // Keep only the active index on mobile. In-flight searches retain their own references.
+    if (Platform.isMobile) this.entries.clear();
     const entry = { index, vectors };
     this.entries.set(settingName, entry);
     return entry;
@@ -1109,7 +1117,7 @@ export async function loadRagMediaAttachments(
 
       if (isAbsolute) {
         // External RAG: read from filesystem using Node.js fs
-        const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Buffer> } } }).require?.("fs");
+        const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Uint8Array> } } }).require?.("fs");
         const nodePath = (window as { require?: (id: string) => { basename: (p: string) => string; extname: (p: string) => string } }).require?.("path");
         if (!fs || !nodePath) continue;
 
@@ -1267,7 +1275,7 @@ export async function extractPdfPages(
 
   const isAbsolute = filePath.startsWith("/") || /^[A-Z]:\\/i.test(filePath);
   if (isAbsolute) {
-    const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Buffer> } } }).require?.("fs");
+    const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Uint8Array> } } }).require?.("fs");
     const nodePath = (window as { require?: (id: string) => { basename: (p: string) => string } }).require?.("path");
     if (!fs || !nodePath) return null;
     const buffer = await fs.promises.readFile(filePath);

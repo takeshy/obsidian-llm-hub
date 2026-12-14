@@ -1,3 +1,4 @@
+import { Platform } from "obsidian";
 import {
   CLAUDE_CLI_MODEL,
   CLI_MODEL,
@@ -19,6 +20,8 @@ export function getAvailableModels(settings: LlmHubSettings): ModelInfo[] {
       isCliModel: false,
       providerName: provider.name,
     })));
+
+  if (Platform.isMobile) return apiModels;
 
   const cliModels: ModelInfo[] = [];
   if (settings.cliConfig?.cliVerified) cliModels.push(CLI_MODEL);

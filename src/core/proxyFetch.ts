@@ -1,3 +1,7 @@
+/* global Buffer -- Only desktop requests use Node HTTP streams. */
+import { Platform } from "obsidian";
+import { mobileFetch } from "./mobileFetch";
+
 /**
  * Proxy-aware fetch implementation.
  * Creates a custom fetch function that tunnels HTTP(S) requests through
@@ -254,6 +258,8 @@ export function createProxyFetch(
   proxyBypass?: string,
   tlsOptions: import("tls").ConnectionOptions = {},
 ): typeof fetch {
+  // A vault synced from desktop may still have a CONNECT proxy configured.
+  if (Platform.isMobile) return mobileFetch;
   const proxy = new URL(proxyUrl);
 
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

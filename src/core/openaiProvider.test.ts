@@ -10,6 +10,7 @@ const { createProxyFetchMock, createCompletion, openAiConstructor } = vi.hoisted
 
 vi.mock("./proxyFetch", () => ({
   createProxyFetch: createProxyFetchMock,
+  createNodeFetch: vi.fn(),
 }));
 
 vi.mock("openai", () => ({

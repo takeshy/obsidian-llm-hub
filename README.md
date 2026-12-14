@@ -21,7 +21,6 @@
 - **LLM Connect Hub Integration** - Connect to Discord and [Kakeratta](https://kakeratta.net/lp/) and use LLM Hub models and RAG
 - **Encryption** - Password-protect chat history and workflow execution logs
 
-
 ## Supported Providers
 
 | Provider | Chat | Vault Tools | Web Search | Image Gen | RAG |
@@ -1089,9 +1088,24 @@ The **RAG Search** tab provides a dedicated interface for searching, filtering, 
 
 ## Requirements
 
-- Obsidian v0.15.0+
-- At least one of: API key (Gemini, OpenAI, Anthropic, OpenRouter, Grok), local LLM server, or CLI tool
-- Desktop only (for mobile, see [Gemini Helper](https://github.com/takeshy/obsidian-gemini-helper))
+- Obsidian 1.13.0 or later on desktop, iOS, or Android.
+- For chat, configure an API provider. Desktop users can also use a local LLM or CLI.
+
+### Mobile support (experimental)
+
+On **iOS and Android**, you can chat with an API model, search your Vault with RAG, and edit or run workflows.
+
+| Chat on iPhone | Workflow editor on iPhone |
+| :---: | :---: |
+| <img src="docs/images/mobile-chat.png" width="280" alt="Chat with an OpenAI model selected and controls for attachments, Vault tools, search, and skills"> | <img src="docs/images/mobile-workflow.png" width="280" alt="Calendar workflow with a generate_html script node and Run and History buttons"> |
+
+In **Settings → LLM Hub → API providers**, add a provider, verify the key, and enable a model. Gemini, OpenAI, Anthropic, OpenRouter, Grok, and compatible endpoints use Obsidian's HTTP client. If you use SecretStorage, enter the key on each device.
+
+- Tap the diagonal arrows next to Send to expand just the message editor above the keyboard. Tap the inward arrows to return to the conversation without losing your draft. In the normal view, model and skill controls hide while you type. The down arrow folds the input area for reading.
+- Chat displays replies after the full response arrives. Stopping a reply stops waiting locally. The provider may continue processing the request.
+- Vault RAG loads indexes on demand and caches one at a time. Start with a small folder, especially for combined indexes or media files.
+- Workflows can use API models, HTTP MCP, and sandboxed JavaScript in `script` nodes. CLI providers, the terminal, local LLM profiles, stdio MCP, external skill scripts, `shell` nodes, and external RAG indexes require desktop Obsidian.
+- Mobile requests go directly to the configured endpoints. The desktop proxy setting does not apply on mobile.
 
 ## Privacy
 

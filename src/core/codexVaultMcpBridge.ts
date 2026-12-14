@@ -1,9 +1,12 @@
-import type { IncomingMessage, Server, ServerResponse } from "http";
+/* global Buffer -- The desktop Codex bridge reads Node HTTP request bodies. */
 import { getToolResultAttachments } from "./toolResultAttachments";
 import type { ToolDefinition } from "src/types";
 import { getNodeModule } from "./cliProvider";
 import { RAG_SEARCH_TOOL_NAME } from "./ragSearchTool";
 
+type IncomingMessage = import("http").IncomingMessage;
+type Server = import("http").Server;
+type ServerResponse = import("http").ServerResponse;
 type ToolExecutor = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 type ToolCallObserver = (
   name: string,

@@ -1,6 +1,6 @@
 import type { LocalRagSearchResult } from "./localRagStore";
 import type { RagPdfImage } from "./ragPdfImages";
-import { createNodeFetch, createProxyFetch } from "./proxyFetch";
+import { buildSdkFetch } from "./providerFetch";
 import { JEV_MODEL, OPENROUTER_DECISIONS_URL, TYPESAFE_DECISIONS_URL, TYPESAFE_JEV_MODEL } from "./jevRagFilter";
 import { buildGeminiRagDecisionRequest, GEMINI_DECISIONS_URL, GEMINI_DECISION_MODEL } from "./geminiRagDecision";
 
@@ -73,8 +73,7 @@ export async function rerankRagResultsWithJev(
   let requestFetch: typeof fetch | undefined;
 
   async function decide(questions: Record<string, unknown>, assets?: Record<string, RagPdfImage>): Promise<Map<string, number>> {
-    requestFetch ??= options.fetchImpl ?? (options.proxyUrl?.trim()
-      ? createProxyFetch(options.proxyUrl, options.proxyBypass) : createNodeFetch());
+    requestFetch ??= options.fetchImpl ?? buildSdkFetch(options.proxyUrl, options.proxyBypass);
     for (let attempt = 0; attempt < 3; attempt++) {
       if (signal.aborted) throw new Error("Jev reranking timed out");
       const response = await requestFetch(endpoint, {

@@ -16,19 +16,12 @@ export interface BuiltinOkfDocument {
 }
 
 function base64ToBytes(base64: string): Uint8Array {
-  // atob exists in the renderer and in Node >= 16 (used by tests);
-  // the Buffer branch is a fallback for older Node environments.
-  if (typeof atob === "function") {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
   }
-
-  const buffer = Buffer.from(base64, "base64");
-  return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  return bytes;
 }
 
 function loadBuiltinOkfDocuments(): BuiltinOkfDocument[] {

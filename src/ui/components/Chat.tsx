@@ -1,3 +1,5 @@
+import { availableMcpServers } from "src/core/platformCapabilities";
+import { getAvailableModels } from "src/core/availableModels";
 import { routeChatCapabilities, restrictChatToolCalls } from "src/core/chatRouting";
 import { getRagDecisionConfig } from "src/core/ragDecision";
 import { resolveChatFileMentions, messagesForModel, FILE_MENTION_TOOL_PROMPT, forkChatAt } from "obsidian-llm-hub-common/chat";
@@ -34,15 +36,11 @@ import type { LlmHubPlugin } from "src/plugin";
 import {
 	DEFAULT_CLI_CONFIG,
 	DEFAULT_RAG_SETTING,
-	CLI_MODEL,
-	CLAUDE_CLI_MODEL,
-	CODEX_CLI_MODEL,
 	isApiProviderModel,
 	getApiProviderId,
 	getApiProviderModelName,
 	isLocalLlmModel,
 	getLocalLlmConfig,
-	localLlmDisplayName,
 	isLocalLlmToolsEnabled,
 	getGeminiApiKey,
 	type Message,
@@ -91,6 +89,7 @@ import {
 	getOpenFileAfterApplyPreference,
 } from "src/vault/notes";
 import MessageList from "./MessageList";
+import { useMobileChatViewport } from "./chat/useMobileChatViewport";
 import InputArea, { type InputAreaHandle } from "./InputArea";
 import {
 	isEncryptedFile,
@@ -288,7 +287,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
 	const [ragSettingNames, setRagSettingNames] = useState<string[]>(plugin.getRagSettingNames());
 	const [selectedRagSetting, setSelectedRagSetting] = useState<string | null>(
-		plugin.workspaceState.selectedRagSetting
+		plugin.getSelectedRagSettingName()
 	);
 	const [webSearchEnabled, setWebSearchEnabled] = useState(plugin.workspaceState.webSearchEnabled === true);
 	const [, refreshRagConfig] = useState(0);
@@ -310,7 +309,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		|| initialModel === "claude-cli"
 		|| (isLocalLlmModel(initialModel) && !initialLocalLlmToolsCapable);
 	const initialGemma4Rag = initialModel.toLowerCase().includes("gemma-4")
-		&& (plugin.workspaceState.selectedRagSetting != null || plugin.workspaceState.webSearchEnabled === true);
+		&& (plugin.getSelectedRagSettingName() != null || plugin.workspaceState.webSearchEnabled === true);
 	const [chatWriteApproval, setChatWriteApproval] = useState(plugin.settings.chatWriteApproval);
 	const updateWriteApproval = (approval: typeof chatWriteApproval) => {
 		setChatWriteApproval(approval);
@@ -327,8 +326,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	// MCP servers state: local copy with per-server enabled state (for chat session)
 	const [mcpServers, setMcpServers] = useState(() =>
 		(isInitialVaultRestrictedCli || initialGemma4Rag)
-			? plugin.settings.mcpServers.map(s => ({ ...s, enabled: false }))
-			: [...plugin.settings.mcpServers]
+			? availableMcpServers(plugin.settings.mcpServers).map(s => ({ ...s, enabled: false }))
+			: availableMcpServers(plugin.settings.mcpServers)
 	);
 	const messagesContainerRef = useRef<HTMLDivElement>(null);
 	const {
@@ -464,8 +463,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const [activeOkfBundleIds, setActiveOkfBundleIds] = useState<string[]>([]);
 
 	// CLI provider state (CLI not available on mobile)
-	const antigravityCliVerified = !Platform.isMobile && cliConfig.cliVerified === true;
-	const claudeCliVerified = !Platform.isMobile && cliConfig.claudeCliVerified === true;
 	const codexCliVerified = !Platform.isMobile && cliConfig.codexCliVerified === true;
 	useEffect(() => {
 		if (!codexCliVerified) {
@@ -478,18 +475,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			.catch(() => { if (!cancelled) setCodexModels([]); });
 		return () => { cancelled = true; };
 	}, [codexCliVerified, cliConfig.codexCliPath]);
-	const activeLocalLlmConfigs = !Platform.isMobile
-		? (plugin.settings.localLlmConfigs ?? []).filter(c => c.verified && c.enabled !== false)
-		: [];
-	const localLlmVerified = activeLocalLlmConfigs.length > 0;
-	const enabledApiProviders = !Platform.isMobile ? plugin.settings.apiProviders.filter(p => p.enabled && p.verified) : [];
-	const hasEnabledApiProvider = enabledApiProviders.length > 0;
-	const anyCliVerified = antigravityCliVerified || claudeCliVerified || codexCliVerified || localLlmVerified;
 	const isAntigravityCliMode = !Platform.isMobile && currentModel === "antigravity-cli";
 	const isClaudeCliMode = !Platform.isMobile && currentModel === "claude-cli";
 	const isCodexCliMode = !Platform.isMobile && currentModel === "codex-cli";
 	const isLocalLlmMode = !Platform.isMobile && isLocalLlmModel(currentModel);
-	const isApiProviderMode = !Platform.isMobile && isApiProviderModel(currentModel);
+	const isApiProviderMode = isApiProviderModel(currentModel);
 	// Local LLMs with an OpenAI-compatible framework + a tools-capable model
 	// can use vault tools just like API providers. Exclude them from the
 	// "CLI mode" lockdown that forces vaultToolMode to "none" and hides MCP.
@@ -509,7 +499,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	// Check if configuration is ready (any CLI verified OR API provider configured)
-	const isConfigReady = anyCliVerified || hasEnabledApiProvider;
+	const availableModels = getAvailableModels(plugin.settings);
+	const isConfigReady = availableModels.length > 0;
 
 	const activeSearchProvider = getActiveApiProvider();
 	const supportsSearchSuggestions = useMemo(canRenderGoogleSearchSuggestions, []);
@@ -546,33 +537,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		if (selectedReasoningEffort !== "default") return selectedReasoningEffort !== "none";
 		return undefined;
 	};
-
-	// Build available models list (API providers + CLI options)
-	const availableModels = [
-		...enabledApiProviders.flatMap(p =>
-			p.enabledModels.map(m => ({
-				name: `api:${p.id}:${m}` as ModelType,
-				displayName: `${p.name} (${m})`,
-				description: `${p.type} API provider`,
-				isCliModel: false,
-				providerName: p.name,
-			}))
-		),
-		...(antigravityCliVerified ? [CLI_MODEL] : []),
-		...(claudeCliVerified ? [CLAUDE_CLI_MODEL] : []),
-		...(codexCliVerified ? [CODEX_CLI_MODEL] : []),
-		...activeLocalLlmConfigs.flatMap(c => {
-			const models = (c.enabledModels && c.enabledModels.length > 0)
-				? c.enabledModels
-				: (c.model ? [c.model] : []);
-			return models.map(m => ({
-				name: `local-llm:${c.id}:${m}` as ModelType,
-				displayName: localLlmDisplayName(c, m),
-				description: `Local LLM (${c.framework})`,
-				isCliModel: true,
-			}));
-		}),
-	];
 
 	useImperativeHandle(ref, () => ({
 		getActiveChat: () => activeChat,
@@ -882,72 +846,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		return () => window.clearTimeout(timer);
 	}, [messages, streamingMcpImages, streamingContent, liveCall?.started]);
 
-	// Handle iOS keyboard visibility using focus events
-	const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-	const [isDecryptInputFocused, setIsDecryptInputFocused] = useState(false);
-	useEffect(() => {
-		if (!Platform.isMobile) return;
-
-		const handleFocusIn = (e: FocusEvent) => {
-			const target = e.target as HTMLElement;
-			// Track focus on textarea within our chat input area
-			if (target.tagName === "TEXTAREA" && target.closest(".llm-hub-input-container")) {
-				setIsKeyboardVisible(true);
-				setIsDecryptInputFocused(false);
-			}
-			// Track focus on decrypt form password input
-			if (target.tagName === "INPUT" && target.closest(".llm-hub-decrypt-form")) {
-				setIsKeyboardVisible(true);
-				setIsDecryptInputFocused(true);
-			}
-		};
-
-		const handleFocusOut = (e: FocusEvent) => {
-			const target = e.target as HTMLElement;
-			// Track focusout from textarea within our chat input area
-			if (target.tagName === "TEXTAREA" && target.closest(".llm-hub-input-container")) {
-				// Small delay to avoid flickering
-				window.setTimeout(() => {
-					const active = document.activeElement as HTMLElement | null;
-					const isStillInInput = active?.tagName === "TEXTAREA" && active?.closest(".llm-hub-input-container");
-					const isInDecryptForm = active?.tagName === "INPUT" && active?.closest(".llm-hub-decrypt-form");
-					if (!isStillInInput && !isInDecryptForm) {
-						setIsKeyboardVisible(false);
-					}
-				}, 100);
-			}
-			// Track focusout from decrypt form password input
-			if (target.tagName === "INPUT" && target.closest(".llm-hub-decrypt-form")) {
-				window.setTimeout(() => {
-					const active = document.activeElement as HTMLElement | null;
-					const isStillInDecrypt = active?.tagName === "INPUT" && active?.closest(".llm-hub-decrypt-form");
-					const isInChatInput = active?.tagName === "TEXTAREA" && active?.closest(".llm-hub-input-container");
-					if (!isStillInDecrypt && !isInChatInput) {
-						setIsKeyboardVisible(false);
-						setIsDecryptInputFocused(false);
-					} else if (isInChatInput) {
-						setIsDecryptInputFocused(false);
-					}
-				}, 100);
-			}
-		};
-
-		// A popped-out chat has its own document; `document` is the main window's,
-		// so these never fired there and the keyboard tracking stayed stuck.
-		activeDocument.addEventListener("focusin", handleFocusIn);
-		activeDocument.addEventListener("focusout", handleFocusOut);
-
-		return () => {
-			activeDocument.removeEventListener("focusin", handleFocusIn);
-			activeDocument.removeEventListener("focusout", handleFocusOut);
-		};
-	}, []);
+	const isKeyboardVisible = useMobileChatViewport(messagesContainerRef, isConfigReady);
 
 	// Listen for workspace state changes
 	useEffect(() => {
 		const handleWorkspaceStateLoaded = () => {
 			setRagSettingNames(plugin.getRagSettingNames());
-			setSelectedRagSetting(plugin.workspaceState.selectedRagSetting);
+			setSelectedRagSetting(plugin.getSelectedRagSettingName());
 			setWebSearchEnabled(plugin.workspaceState.webSearchEnabled === true);
 		};
 
@@ -1000,7 +905,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				persistentCliRef.current = null;
 			}
 			// Sync MCP servers from settings
-			setMcpServers([...plugin.settings.mcpServers]);
+			setMcpServers(availableMcpServers(plugin.settings.mcpServers));
 			setChatWriteApproval(plugin.settings.chatWriteApproval);
 			setVoiceChatSettings({ ...plugin.settings.voiceChat });
 		};
@@ -1042,7 +947,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		persist = true,
 		model = currentModel,
 	) => {
-		const effectiveSelection = getSearchSelectionForModel(selection, model);
+		const effectiveSelection = getSearchSelectionForModel(
+			selection.ragSetting && !plugin.getRagSetting(selection.ragSetting) ? { ...selection, ragSetting: null } : selection,
+			model,
+		);
 		setSelectedRagSetting(effectiveSelection.ragSetting);
 		setWebSearchEnabled(effectiveSelection.webSearch);
 		if (persist) void plugin.selectSearchSelection(effectiveSelection);
@@ -1068,7 +976,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const handleMcpServerToggle = (serverName: string, enabled: boolean) => {
 		setMcpServers(servers => {
 			const updated = servers.map(s => s.name === serverName ? { ...s, enabled } : s);
-			plugin.settings.mcpServers = updated;
+			plugin.settings.mcpServers = plugin.settings.mcpServers.map(server =>
+				server.name === serverName && !(Platform.isMobile && server.transport === "stdio") ? { ...server, enabled } : server
+			);
 			void plugin.saveSettings();
 			// Gemma 4: MCP server enabled → clear RAG
 			if (isGemma4(currentModel) && enabled && selectedRagSetting) {
@@ -3615,7 +3525,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	return (
-		<ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible", isDecryptInputFocused && "decrypt-input-focused"]}>
+		<ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible"]}>
 			<ChatHeader classPrefix="llm-hub">
 					<SidebarWidthButton
 						classPrefix="llm-hub"
@@ -3711,6 +3621,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					<div className="llm-hub-text-composer" hidden={liveCall?.started === true}>
 					<InputArea
 						ref={inputAreaRef}
+						editingOnMobile={isKeyboardVisible}
 						onSelectionHover={() => showChatSelectionPreview(plugin.app, () => plugin.getLastSelection(), pendingExternalSelectionRef.current?.text)}
 						onSend={(content, attachments, skillPath) => {
 							void sendMessage(content, attachments, skillPath);
@@ -3827,14 +3738,16 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				<div className="llm-hub-config-required">
 					<div className="llm-hub-config-message">
 						<h4>{t("chat.configRequired")}</h4>
-						<p>{t("chat.configRequiredDesc")}</p>
-						<ul>
-							<li><strong>{t("chat.configApiKey")}</strong> - {t("chat.configApiKeyDesc")}</li>
-							<li><strong>{t("chat.configGeminiCli")}</strong> - {t("chat.configGeminiCliDesc")}</li>
-							<li><strong>{t("chat.configClaudeCli")}</strong> - {t("chat.configClaudeCliDesc")}</li>
-							<li><strong>{t("chat.configLocalLlm")}</strong> - {t("chat.configLocalLlmDesc")}</li>
-						</ul>
-						<p>{t("chat.openSettings")}</p>
+						{Platform.isMobile ? <p>{t("chat.configMobile")}</p> : <>
+							<p>{t("chat.configRequiredDesc")}</p>
+							<ul>
+								<li><strong>{t("chat.configApiKey")}</strong> - {t("chat.configApiKeyDesc")}</li>
+								<li><strong>{t("chat.configGeminiCli")}</strong> - {t("chat.configGeminiCliDesc")}</li>
+								<li><strong>{t("chat.configClaudeCli")}</strong> - {t("chat.configClaudeCliDesc")}</li>
+								<li><strong>{t("chat.configLocalLlm")}</strong> - {t("chat.configLocalLlmDesc")}</li>
+							</ul>
+							<p>{t("chat.openSettings")}</p>
+						</>}
 					</div>
 				</div>
 			)}

@@ -1,3 +1,6 @@
+/* global require -- Only the desktop path check loads the filesystem module. */
+import { Platform } from "obsidian";
+
 export interface CommandToken {
   value: string;
   /** True when any part of the token was wrapped in quotes. */
@@ -100,6 +103,7 @@ function leadingExecutableTokenCount(tokens: CommandToken[]): number {
 }
 
 function fileExists(path: string): boolean {
+  if (!Platform.isDesktop) return false;
   try {
     // Load Node only when normalizing a desktop stdio command.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- Settings are also loaded on mobile.

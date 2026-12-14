@@ -26,7 +26,7 @@ describe("RAG decision selection", () => {
     ]);
     expect(getRagDecisionModels({ ...settings, apiProviders: [
       { ...gemini, apiKey: " " },
-      { ...gemini, id: "other", type: "openai" },
+      { ...gemini, id: "other", type: "openai", baseUrl: "https://api.openai.com" },
     ] })).toEqual([]);
   });
 

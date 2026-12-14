@@ -1,3 +1,4 @@
+import { availableMcpServers, availableSkillActions } from "src/core/platformCapabilities";
 import { Platform } from "obsidian";
 import { buildSkillSystemPrompt, collectSkillScripts, type LoadedSkill } from "src/core/skillsLoader";
 import type { LlmHubPlugin } from "src/plugin";
@@ -19,7 +20,7 @@ import {
 } from "obsidian-llm-hub-common/dashboard";
 import { createToolExecutor } from "src/vault/toolExecutor";
 import { loadBuiltinSkill, builtinFolderPath } from "src/core/builtinSkills";
-import { WORKFLOW_SPECIFICATION } from "src/workflow/workflowSpec";
+import { getPluginWorkflowSpecification, WORKFLOW_SPECIFICATION } from "src/workflow/workflowSpec";
 import { modelSupportsWebSearch } from "src/core/webSearch";
 import { searchLocalRag } from "src/core/localRagStore";
 import { MAX_MARKER_AGENT_ITERATIONS, executeSkillScript, runSkillMarkers } from "src/core/skillScripts";
@@ -44,14 +45,15 @@ export function listDashboardModels(plugin: LlmHubPlugin): DashboardAiModel[] {
       if (!isImageGenerationModel(id)) models.push({ id, name: `${provider.name} (${model})`, capabilities: { text: true, vaultRead: true, tools: true } });
     }
   }
+  if (Platform.isMobile) return models;
   for (const config of plugin.settings.localLlmConfigs ?? []) {
     if (!config.verified || config.enabled === false) continue;
     const names = config.enabledModels?.length ? config.enabledModels : config.availableModels ?? [];
     for (const model of names) models.push({ id: `local-llm:${config.id}:${model}`, name: `${config.name || "Local LLM"} (${model})`, capabilities: { text: true, vaultRead: false, tools: false } });
   }
-  if (!Platform.isMobile && plugin.settings.cliConfig.cliVerified) models.push({ id: "antigravity-cli", name: "Antigravity CLI", capabilities: { text: true, vaultRead: true, tools: false } });
-  if (!Platform.isMobile && plugin.settings.cliConfig.claudeCliVerified) models.push({ id: "claude-cli", name: "Claude CLI", capabilities: { text: true, vaultRead: true, tools: false } });
-  if (!Platform.isMobile && plugin.settings.cliConfig.codexCliVerified) models.push({ id: "codex-cli", name: "Codex CLI", capabilities: { text: true, vaultRead: true, tools: false } });
+  if (plugin.settings.cliConfig.cliVerified) models.push({ id: "antigravity-cli", name: "Antigravity CLI", capabilities: { text: true, vaultRead: true, tools: false } });
+  if (plugin.settings.cliConfig.claudeCliVerified) models.push({ id: "claude-cli", name: "Claude CLI", capabilities: { text: true, vaultRead: true, tools: false } });
+  if (plugin.settings.cliConfig.codexCliVerified) models.push({ id: "codex-cli", name: "Codex CLI", capabilities: { text: true, vaultRead: true, tools: false } });
   return models;
 }
 
@@ -82,6 +84,7 @@ function toolStream(plugin: LlmHubPlugin, model: ModelType, messages: Message[],
     if (provider.type === "anthropic") return anthropicChatWithToolsStream(provider.baseUrl, provider.apiKey, modelName, messages, tools, systemPrompt, execute, signal, true, plugin.settings.proxyUrl, plugin.settings.proxyBypass, webSearch, { settings: plugin.settings.webSearch, maxCalls: plugin.settings.maxFunctionCalls });
     return openaiChatWithToolsStream(provider.baseUrl, provider.apiKey, modelName, messages, tools, systemPrompt, execute, signal, true, plugin.settings.proxyUrl, plugin.settings.proxyBypass, webSearch, undefined, undefined, { settings: plugin.settings.webSearch, maxCalls: plugin.settings.maxFunctionCalls });
   }
+  if (Platform.isMobile) throw new Error("Select an API provider model on mobile.");
   if (isLocalLlmModel(model)) {
     const config = getLocalLlmConfig(model, plugin.settings);
     if (!config) throw new Error(`Local model not configured: ${model}`);
@@ -122,7 +125,7 @@ export function rewriteDashboardText(plugin: LlmHubPlugin, request: DashboardRew
 }
 
 export function generateDashboardWorkflow(plugin: LlmHubPlugin, request: DashboardWorkflowGenerationRequest): Promise<string> {
-  const { prompt, systemPrompt } = dashboardWorkflowPrompt(request, WORKFLOW_SPECIFICATION);
+  const { prompt, systemPrompt } = dashboardWorkflowPrompt(request, Platform.isMobile ? getPluginWorkflowSpecification(plugin) : WORKFLOW_SPECIFICATION);
   return generate(plugin, request.modelId, prompt, systemPrompt, request.abortSignal, request.allowVaultRead);
 }
 
@@ -134,7 +137,7 @@ export async function getDashboardTimelineOptions(plugin: LlmHubPlugin, modelId:
     webSearch: modelSupportsWebSearch(model, plugin.settings.apiProviders, plugin.settings.webSearch),
     ragSettings: plugin.getRagSettingNames().filter((name) => plugin.getRagSearchSetting(name) !== null),
     // MCP tools need the same tool-calling path as the Vault tools.
-    mcpServers: isApiProviderModel(model) ? (plugin.settings.mcpServers ?? []).map((server) => server.name) : [],
+    mcpServers: isApiProviderModel(model) ? availableMcpServers(plugin.settings.mcpServers).map((server) => server.name) : [],
     skills: await listDashboardSkills(plugin.app, plugin.settings.skillsFolder),
   };
 }
@@ -153,11 +156,11 @@ export async function answerDashboardTimeline(plugin: LlmHubPlugin, request: Das
   }
   // MCP calls go through the shared executor, which asks for approval like Chat does.
   const mcp = await createMcpToolset(options.mcpServers.length > 0
-    ? (plugin.settings.mcpServers ?? []).filter((server) => request.mcpServers?.includes(server.name))
+    ? availableMcpServers(plugin.settings.mcpServers).filter((server) => request.mcpServers?.includes(server.name))
     : []);
   // Skills work as in Chat: API models get the skill tools, while CLI and local
   // models are told to emit [READ_SKILL] / [RUN_WORKFLOW] / [RUN_SCRIPT] markers.
-  const skills = await loadDashboardSkills(plugin.app, plugin.settings.skillsFolder, request.skills);
+  const skills = availableSkillActions(await loadDashboardSkills(plugin.app, plugin.settings.skillsFolder, request.skills));
   const markerMode = !isApiProviderModel(request.modelId);
   const systemPrompt = timelineAnswerSystemPrompt({
     vaultRead, ragContext, mcp: mcp !== null,

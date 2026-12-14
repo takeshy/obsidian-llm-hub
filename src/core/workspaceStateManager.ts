@@ -181,21 +181,27 @@ export class WorkspaceStateManager {
     await this.app.vault.adapter.write(filePath, content);
   }
 
-  // Get currently selected RAG setting
+  getSelectedRagSettingName(): string | null {
+    const name = this.workspaceState.selectedRagSetting;
+    return name && this.getRagSetting(name) ? name : null;
+  }
+
   getSelectedRagSetting(): RagSetting | null {
     const name = this.workspaceState.selectedRagSetting;
-    if (!name) return null;
-    return this.workspaceState.ragSettings[name] || null;
+    return name ? this.getRagSetting(name) : null;
   }
 
-  // Get RAG setting by name
+  // Hide desktop indexes without modifying the shared workspace file.
   getRagSetting(name: string): RagSetting | null {
-    return this.workspaceState.ragSettings[name] || null;
+    const settings = this.workspaceState.ragSettings;
+    const setting = settings[name];
+    if (Platform.isMobile && (setting?.externalIndexPath ||
+        setting?.sourceRagSettings?.some(source => settings[source]?.externalIndexPath))) return null;
+    return setting || null;
   }
 
-  // Get all RAG setting names
   getRagSettingNames(): string[] {
-    return Object.keys(this.workspaceState.ragSettings);
+    return Object.keys(this.workspaceState.ragSettings).filter(name => this.getRagSetting(name));
   }
 
   // Select a RAG setting

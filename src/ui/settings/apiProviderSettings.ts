@@ -13,14 +13,12 @@ import type { LlmHubPlugin } from "src/plugin";
 import type { SettingsContext } from "./settingsContext";
 
 export function displayApiProviderSettings(containerEl: HTMLElement, ctx: SettingsContext): void {
-  if (Platform.isMobile) return;
-
   const { plugin, display } = ctx;
 
   new Setting(containerEl).setName(t("settings.apiProviders")).setHeading();
 
   new Setting(containerEl)
-    .setDesc(t("settings.apiProviders.desc"));
+    .setDesc(t(Platform.isMobile ? "settings.apiProviders.mobile" : "settings.apiProviders.desc"));
 
   // List existing providers
   for (const provider of plugin.settings.apiProviders) {
@@ -131,6 +129,7 @@ class ApiProviderModal extends Modal {
 
   onOpen() {
     const { contentEl } = this;
+    contentEl.addClass("llm-hub-api-provider-modal");
     contentEl.empty();
     contentEl.createEl("h3", { text: t("settings.apiProviderConfigure") });
 

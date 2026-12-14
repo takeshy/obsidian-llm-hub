@@ -13,7 +13,7 @@ import { clampReadAloudRate, MAX_READ_ALOUD_RATE, MIN_READ_ALOUD_RATE } from "ob
 import { CollapsedInput } from "obsidian-llm-hub-common";
 import { InputArea as SharedInputArea } from "obsidian-llm-hub-common";
 import { Composer, Autocomplete, Attachments, VaultToolControl, WriteApprovalChip, ChipRow, ReadAloudChip, VoiceConversationChip, InputButtons, SearchSelector, ModelRow, ModelDropdown } from "obsidian-llm-hub-common";
-import { useState, useRef, useEffect, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, ChangeEvent, forwardRef, useImperativeHandle } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, ChangeEvent, forwardRef, useImperativeHandle } from "react";
 
 
 import Eye from "lucide-react/dist/esm/icons/eye";
@@ -42,6 +42,7 @@ interface BuiltInCommand {
 }
 
 interface InputAreaProps {
+  editingOnMobile: boolean;
   onSelectionHover: () => (() => void) | void;
   onSend: (content: string, attachments?: Attachment[], skillPath?: string) => void | Promise<void>;
   onStop?: () => void;
@@ -116,7 +117,7 @@ interface MentionItem {
 // 対応ファイル形式
 
 /** Least restricted first: the Vault tool button reads as inactive only on the first. */
-const VAULT_TOOL_MODES = [
+const getVaultToolModes = () => [
   { id: "all" as VaultToolMode, label: t("input.vaultToolAll"), description: t("input.vaultToolAllDesc") },
   { id: "noSearch" as VaultToolMode, label: t("input.vaultToolNoSearch"), description: t("input.vaultToolNoSearchDesc") },
   { id: "readOnly" as VaultToolMode, label: t("input.vaultToolReadOnly"), description: t("input.vaultToolReadOnlyDesc") },
@@ -124,6 +125,7 @@ const VAULT_TOOL_MODES = [
 ];
 
 const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea({
+  editingOnMobile,
   onSend,
   onStop,
   isLoading,
@@ -183,7 +185,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   const [input, setInput] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [isContextHidden, setIsContextHidden] = useState(false);
+  const hideOptions = editingOnMobile || (Platform.isMobile && isLoading);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
   const [autocompleteIndex, setAutocompleteIndex] = useState(0);
   const [filteredCommands, setFilteredCommands] = useState<(SlashCommand | BuiltInCommand)[]>([]);
@@ -213,6 +215,40 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     }
   }, [mentionIndex, showMentionAutocomplete]);
 
+  // The Vault button sits after the attachment button. Fit its popup to the
+  // composer and the visible chat pane, including when the keyboard resizes it.
+  useLayoutEffect(() => {
+    const anchor = vaultToolMenuRef.current;
+    if (!Platform.isMobile || !showVaultToolMenu || !anchor) return;
+    const input = textareaRef.current;
+    const composer = anchor.closest(".llm-hub-input-container");
+    const panel = anchor.closest(".llm-hub-tab-panel");
+    if (!input || !composer || !panel) return;
+
+    const viewport = activeWindow.visualViewport;
+    const fitMenu = () => {
+      const button = anchor.getBoundingClientRect();
+      const bounds = input.getBoundingClientRect();
+      const top = Math.max(panel.getBoundingClientRect().top, viewport?.offsetTop ?? 0);
+      const width = Math.min(320, bounds.width);
+      anchor.setCssProps({
+        "--llm-hub-vault-menu-width": `${width}px`,
+        "--llm-hub-vault-menu-left": `${Math.min(0, bounds.right - button.left - width)}px`,
+        "--llm-hub-vault-menu-height": `${Math.max(0, button.top - top - 12)}px`,
+      });
+    };
+    fitMenu();
+    const observer = new ResizeObserver(fitMenu);
+    observer.observe(panel);
+    observer.observe(input);
+    observer.observe(composer);
+    viewport?.addEventListener("resize", fitMenu);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("resize", fitMenu);
+    };
+  }, [showVaultToolMenu]);
+
   // Close vault tool menu when clicking outside
   useEffect(() => {
     if (!showVaultToolMenu) return;
@@ -233,16 +269,24 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     addAttachments: (attachments: Attachment[]) => setPendingAttachments(prev => [...prev, ...attachments]),
   }));
 
-  // Auto-resize textarea based on content
-  useEffect(() => {
+  // The expanded editor has its own height. Restore inline sizing on shrink.
+  const sizeInput = () => {
     const textarea = textareaRef.current;
-    if (textarea) {
-      // Use Obsidian's setCssProps for dynamic height adjustment
-      textarea.setCssProps({ height: "auto" });
-      const height = `${Math.min(textarea.scrollHeight, 200)}px`;
-      textarea.setCssProps({ height });
-    }
-  }, [input]);
+    if (!textarea || textarea.closest('[role="dialog"]')) return;
+    textarea.setCssProps({ height: "auto" });
+    const height = `${Math.min(textarea.scrollHeight, 200)}px`;
+    textarea.setCssProps({ height });
+  };
+  useLayoutEffect(sizeInput, [input, isCollapsed, isLoading]);
+
+  useEffect(() => {
+    if (!Platform.isMobile || !isLoading) return;
+    textareaRef.current?.blur();
+    setIsCollapsed(false);
+    setShowAutocomplete(false);
+    setShowMentionAutocomplete(false);
+    setShowVaultToolMenu(false);
+  }, [isLoading]);
 
   // Build mention candidates
   const buildMentionCandidates = (query: string): MentionItem[] => {
@@ -635,14 +679,14 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
       <ChipRow classPrefix="llm-hub">
         {writesAvailable && chatWriteApproval.enabled && <WriteApprovalChip classPrefix="llm-hub" target={chatWriteApproval.target} />}
         {/* Reading aloud stays visible outside the transcript while it is on */}
-        {!isCollapsed && !isContextHidden && voiceChatSettings.autoReadAloud && <ReadAloudChip
+        {!isCollapsed && voiceChatSettings.autoReadAloud && <ReadAloudChip
           classPrefix="llm-hub"
           label={t("input.readAloudChip")}
           removeTitle={t("input.readAloudChipOff")}
           onDisable={() => onAutoReadAloudChange(false)}
         />}
 
-        {!isCollapsed && !isContextHidden && voiceConversation.active && <VoiceConversationChip
+        {!isCollapsed && voiceConversation.active && <VoiceConversationChip
           classPrefix="llm-hub"
           label={t("input.voiceConversationChip")}
           removeTitle={t("input.voiceConversationEnd")}
@@ -703,7 +747,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
             open={showVaultToolMenu}
             onToggle={setShowVaultToolMenu}
             disabled={isLoading || isImageGenerationModel(model)}
-            modes={VAULT_TOOL_MODES}
+            modes={getVaultToolModes()}
             mode={vaultToolMode}
             onModeChange={onVaultToolModeChange}
             lockedTo={vaultToolModeOnlyNone ? "none" : undefined}
@@ -765,8 +809,15 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
           }}
           onSend={handleSubmit} onStop={onStop}
           sendLabel={t("input.send")} stopLabel={t("input.stop")}
-          contextToggle={Platform.isMobile ? { hidden: isContextHidden, onToggle: () => setIsContextHidden(hidden => !hidden), label: isContextHidden ? t("input.showContext") : t("input.hideContext") } : undefined}
-          collapse={Platform.isMobile ? { collapsed: isCollapsed, onToggle: () => setIsCollapsed(!isCollapsed), label: isCollapsed ? t("input.expand") : t("input.collapse") } : undefined}
+          expand={Platform.isMobile && !isLoading ? {
+            label: t("input.expand"),
+            closeLabel: t("input.collapse"),
+            onToggle: expanded => {
+              if (expanded) textareaRef.current?.focus({ preventScroll: true });
+              else window.requestAnimationFrame(sizeInput);
+            },
+          } : undefined}
+          collapse={Platform.isMobile && !isLoading ? { collapsed: isCollapsed, onToggle: () => setIsCollapsed(!isCollapsed), label: isCollapsed ? t("input.expand") : t("input.collapse") } : undefined}
         />}
       footer={<>
 
@@ -775,7 +826,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
         <CollapsedInput classPrefix="llm-hub" label={t("input.expand")} onExpand={() => setIsCollapsed(false)} />
       )}
 
-      {!isCollapsed && !isContextHidden && (
+      {!isCollapsed && !hideOptions && (
         <ModelRow classPrefix="llm-hub">
           <ModelSelector
             models={availableModels}
@@ -868,7 +919,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
           )}
         </ModelRow>
       )}
-      {!isCollapsed && !isContextHidden && (availableSkills.length > 0 || mcpServers.length > 0) && (
+      {!isCollapsed && !hideOptions && (availableSkills.length > 0 || mcpServers.length > 0) && (
         <SkillSelector
           servers={mcpServers}
           onToggleServer={onMcpServerToggle}
@@ -880,7 +931,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
           app={app}
         />
       )}
-      {!isCollapsed && !isContextHidden && okfBundles.length > 0 && (
+      {!isCollapsed && !hideOptions && okfBundles.length > 0 && (
         <OkfSelector
           bundles={okfBundles}
           activeBundleIds={activeOkfBundleIds}

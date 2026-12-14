@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { App } from "obsidian";
+import { Platform, type App } from "obsidian";
 import { DEFAULT_SETTINGS, DEFAULT_RAG_SETTING, type LlmHubSettings } from "../types";
 import { EventEmitter } from "../utils/EventEmitter";
 import { WorkspaceStateManager } from "./workspaceStateManager";
@@ -25,6 +25,25 @@ function createManager(initialContent: string, overrides: Partial<LlmHubSettings
 }
 
 describe("WorkspaceStateManager combined search persistence", () => {
+  it("hides a synced external selection on mobile without rewriting it as an internal index", async () => {
+    const harness = createManager(JSON.stringify({
+      selectedRagSetting: "desktop",
+      ragSettings: { desktop: { externalIndexPath: "/original" }, vault: {}, mixed: { sourceRagSettings: ["desktop"] } },
+    }));
+    Platform.isMobile = true;
+    try {
+      await harness.manager.loadWorkspaceState();
+      expect(harness.manager.getRagSettingNames()).toEqual(["vault"]);
+      expect(harness.manager.getSelectedRagSetting()).toBeNull();
+      await harness.manager.saveWorkspaceState();
+      expect(JSON.parse(harness.getContent())).toMatchObject({
+        selectedRagSetting: "desktop", ragSettings: { desktop: { externalIndexPath: "/original" } },
+      });
+    } finally {
+      Platform.isMobile = false;
+    }
+  });
+
   it.each([
     "gemini-3-flash-preview",
     "gemini-3.5-flash",

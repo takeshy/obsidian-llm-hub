@@ -1,5 +1,7 @@
 # Shared library package
 
+Version 0.2.15 adds a mobile composer expand callback and lets hosts omit shell commands from the workflow specification while keeping sandboxed JavaScript available. The archive integrity is `sha512-7+JkiM3AgcAsZ+lgxdAE87dolXu897Doc6ZEMXzbq1bNfly+EJ9oo22GjuV/Mh7n/H5VxLE0RG0fTKqMg91WlA==`.
+
 Version 0.2.14 stacks the workflow file list and preview on narrow screens to keep both actions visible. Live can also hide workflow progress while keeping prompts and approvals. The archive integrity is `sha512-PL+bosR3eY/FK/xQ+rktNt8qwk5cF89aOsxAiFgrIalrVW/J6LLk58C1NIc1rxz4vrkToN6iXa24P/Uov4d1Jw==`.
 
 Version 0.2.13 exposes registered skill workflow IDs to tools and text markers and resolves unambiguous short IDs. The archive integrity is `sha512-52BoIWhML+JELNQRnPQJhcZ/Z5ibgAW3GTr0kkoWxlxMH7YGzo4KquWwaamrScjUJ0wOnF7R5zCYHojsXvVcKA==`.

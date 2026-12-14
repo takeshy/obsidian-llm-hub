@@ -1,5 +1,5 @@
 import { getRagDecisionConfig } from "src/core/ragDecision";
-import { Setting, Notice } from "obsidian";
+import { Platform, Setting, Notice } from "obsidian";
 import { getLocalRagStore } from "src/core/localRagStore";
 import { getJevRagMode } from "src/core/jevRagFilter";
 import { fetchEmbeddingModels } from "src/core/embeddingProvider";
@@ -37,7 +37,7 @@ export function displayRagSettings(containerEl: HTMLElement, ctx: SettingsContex
 
   new Setting(containerEl).setName(t("settings.rag")).setHeading();
 
-  const selectedName = plugin.workspaceState.selectedRagSetting;
+  const selectedName = plugin.getSelectedRagSettingName();
   addRagSettingSelector(containerEl, plugin, selectedName, display);
 
   // Show selected RAG setting details
@@ -107,13 +107,13 @@ function displayLocalStoreSettings(
   // RAG index mode
   new Setting(containerEl)
     .setName(t("settings.ragMode"))
-    .setDesc(t("settings.ragMode.desc"))
+    .setDesc(t(Platform.isMobile ? "settings.ragMode.mobile" : "settings.ragMode.desc"))
     .addDropdown((dropdown) => {
       dropdown
         .addOption("internal", t("settings.ragMode.internal"))
-        .addOption("combined", t("settings.ragMode.combined"))
-        .addOption("external", t("settings.ragMode.external"))
-        .setValue(mode)
+        .addOption("combined", t("settings.ragMode.combined"));
+      if (!Platform.isMobile) dropdown.addOption("external", t("settings.ragMode.external"));
+      dropdown.setValue(mode)
         .onChange((value) => {
           const nextMode = value as RagSettingMode;
           const compatibleSelectedSources = ragSetting.sourceRagSettings.filter(sourceName =>

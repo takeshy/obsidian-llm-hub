@@ -59,6 +59,20 @@ describe("decision API choices", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("does not send retired OpenAI decisions to any service, including workflow overrides", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const retired = "api:g:gpt-6-luna";
+    for (const type of ["openai", "gemini"] as const) {
+      const account = { ...gemini, type, baseUrl: type === "openai" ? "https://api.openai.com" : "https://generativelanguage.googleapis.com" };
+      const configured = { ...settings, apiProviders: [account] };
+      await expect(evaluateDecision("Question", "Evidence", { ...configured, ragDecisionModel: retired },
+        { fetchImpl })).rejects.toThrow("not configured");
+      await expect(evaluateDecision("Question", "Evidence", configured,
+        { model: retired, fetchImpl })).rejects.toThrow("not configured");
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("propagates HTTP, malformed JSON and network failures", async () => {
     for (const request of [
       vi.fn<typeof fetch>().mockResolvedValue(new Response("failed", { status: 503 })),

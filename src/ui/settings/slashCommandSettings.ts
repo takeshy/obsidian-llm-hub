@@ -1,3 +1,4 @@
+import { availableMcpServers } from "src/core/platformCapabilities";
 import { Setting, Notice } from "obsidian";
 import { t } from "src/i18n";
 import type { ModelType, SlashCommand } from "src/types";
@@ -19,7 +20,7 @@ export function displaySlashCommandSettings(containerEl: HTMLElement, ctx: Setti
   const modalOptions: SlashCommandModalOptions = {
     models: availableModels,
     search: { webSearch: true, ragSettings: plugin.getRagSettingNames(), combinable: true },
-    mcpServers: plugin.settings.mcpServers,
+    mcpServers: availableMcpServers(plugin.settings.mcpServers),
     editConfirmation: true,
   };
   const openCommandModal = async (

@@ -53,26 +53,80 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   padding-bottom: 0;
 }
 
-/* Mobile: keyboard visible adjustments */
-.is-mobile .llm-hub-chat.keyboard-visible {
-  padding-bottom: 0;
+/* Obsidian and the WebView can report the same keyboard in different ways.
+   Cap the pane at the smaller available height, keeping the input in flow. */
+.is-mobile .llm-hub-chat {
+  position: relative;
+  min-height: 0;
+  --llm-hub-chat-height: min(
+    var(--llm-hub-visible-height, 100dvh),
+    calc(100vh - var(--keyboard-height, 0px) - var(--llm-hub-chat-top, 0px))
+  );
+  max-height: var(--llm-hub-chat-height);
 }
 
-.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input-container {
-  position: fixed;
-  bottom: 20%;
-  left: 0;
-  right: 0;
-  z-index: 100;
-  background: var(--background-primary);
-}
-
-/* Mobile: hide input container when decrypt form password input is focused */
-.is-mobile .llm-hub-chat.decrypt-input-focused .llm-hub-input-container {
+.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-chat-header {
   display: none;
 }
 
-.is-mobile .llm-hub-chat.decrypt-input-focused .llm-hub-messages {
+.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input {
+  max-height: min(200px, calc(var(--llm-hub-chat-height) * 0.35));
+}
+
+.is-mobile .llm-hub-chat.keyboard-visible :is(.llm-hub-chip-row, .llm-hub-pending-attachments) {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+/* The expanded composer fills the visible chat panel. Keep its controls
+   in a separate row so the caret can reach the last line unobstructed. */
+.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) {
+  position: static;
+}
+
+.is-mobile .llm-hub-input-modal {
+  position: absolute;
+  inset: var(--llm-hub-visible-inset, 0px) 0 0;
+  padding: 8px;
+  background: var(--background-primary);
+}
+
+.is-mobile .llm-hub-input-modal-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  gap: 8px;
+  box-shadow: none;
+}
+
+.is-mobile .llm-hub-input-modal-panel .llm-hub-input-expanded {
+  flex: 1 1 0;
+  min-height: 0 !important;
+  padding: 12px;
+}
+
+.is-mobile .llm-hub-input-modal-panel > .llm-hub-send-buttons {
+  position: static;
+  align-self: flex-end;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) .llm-hub-autocomplete {
+  bottom: 60px;
+  max-height: min(200px, 40%);
+  z-index: calc(var(--layer-modal, 1000) + 1);
+}
+
+/* Mobile: hide input container when decrypt form password input is focused */
+.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-input-container {
+  display: none;
+}
+
+.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-messages {
   display: none;
 }
 
@@ -256,9 +310,8 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   display: block;
 }
 
-/* Mobile composer toggles (same size as send button) */
-.llm-hub-collapse-btn,
-.llm-hub-context-toggle-btn {
+/* Mobile composer collapse button */
+.llm-hub-collapse-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -272,8 +325,7 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   cursor: pointer;
 }
 
-.llm-hub-collapse-btn:hover,
-.llm-hub-context-toggle-btn:hover {
+.llm-hub-collapse-btn:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -647,6 +699,48 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 }
 
 /* Mobile Styles */
+.is-mobile :is(.llm-hub-settings-render-root, .llm-hub-api-provider-modal) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Obsidian gives every phone input and button the full row width. */
+.is-mobile :is(.llm-hub-settings-render-root, .llm-hub-api-provider-modal) .setting-item-control {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.is-mobile :is(.llm-hub-settings-render-root, .llm-hub-api-provider-modal) .setting-item-control > :is(input, select, textarea, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.is-mobile :is(.llm-hub-settings-render-root, .llm-hub-api-provider-modal) .setting-item-control button:not(.clickable-icon) {
+  white-space: normal;
+  height: auto;
+  min-height: var(--input-height);
+}
+
+/* The outer custom Setting also matches Obsidian's full-width control rule.
+   Keep simple toggles compact and give a provider's actions their own line. */
+.is-phone .modal .llm-hub-settings-render-root .setting-item.mod-toggle > .setting-item-control:has(> .checkbox-container:only-child) {
+  flex: none;
+  width: auto;
+}
+
+.is-phone .llm-hub-settings-render-root .setting-item.mod-toggle:has(.llm-hub-cli-row-status) {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.is-phone :is(.llm-hub-settings-render-root, .llm-hub-api-provider-modal) .setting-item-info {
+  max-width: 100%;
+  margin-inline-end: 0;
+}
+
 .is-mobile .llm-hub-icon-btn {
   padding: 10px;
   min-width: 44px;
@@ -655,7 +749,8 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 
 .is-mobile .llm-hub-send-btn,
 .is-mobile .llm-hub-stop-btn,
-.is-mobile .llm-hub-context-toggle-btn,
+.is-mobile .llm-hub-expand-input-btn,
+.is-mobile .llm-hub-shrink-input-btn,
 .is-mobile .llm-hub-attachment-btn {
   width: 44px;
   height: 44px;
@@ -1943,6 +2038,21 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 .is-mobile .llm-hub-vault-tool-btn {
   width: 44px;
   height: 44px;
+}
+
+.is-mobile .llm-hub-vault-tool-menu {
+  box-sizing: border-box;
+  left: var(--llm-hub-vault-menu-left, 0);
+  width: var(--llm-hub-vault-menu-width, 280px);
+  max-height: var(--llm-hub-vault-menu-height, 60dvh);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.is-mobile .llm-hub-vault-tool-rate {
+  min-width: 0;
 }
 
 .is-mobile .llm-hub-vault-tool-item {

@@ -16,7 +16,8 @@ import OpenAI from "openai";
 import type { Message, StreamChunk, ToolDefinition, GeneratedImage, WebSearchCitation, WebSearchSource, ReasoningEffort } from "../types";
 import { calculateCost } from "./modelPricing";
 import { buildOpenAiMessages, openAiAttachmentPart, extractInlineToolCalls, normalizeServerBaseUrl, parseThinkTags } from "obsidian-llm-hub-common/core";
-import { createProxyFetch, createNodeFetch } from "./proxyFetch";
+import { createProxyFetch } from "./proxyFetch";
+import { buildSdkFetch } from "./providerFetch";
 import { dedupeAttachments, getToolResultAttachments, withoutToolResultAttachments } from "./toolResultAttachments";
 import {
   continuationMatches,
@@ -25,27 +26,6 @@ import {
   WEB_SEARCH_COST_PER_REQUEST,
   XAI_WEB_SEARCH_COST_PER_REQUEST,
 } from "./webSearch";
-
-/**
- * Build the fetch implementation to hand to the OpenAI SDK. We can't rely on
- * the renderer's built-in fetch because many OpenAI-compatible gateways
- * (OpenCode Zen / Go, self-hosted reverse proxies, etc.) don't set
- * `Access-Control-Allow-Origin`, and CORS preflight then blocks the request.
- * Routing through Node's http/https module bypasses that entirely.
- *
- * - With a proxy configured → tunnel via `createProxyFetch`.
- * - Otherwise on desktop  → direct Node fetch via `createNodeFetch`.
- * - On mobile (no Node)   → fall back to the renderer's fetch and accept
- *   that CORS-blocked endpoints won't work.
- */
-function buildSdkFetch(proxyUrl?: string, proxyBypass?: string): typeof fetch | undefined {
-  if (proxyUrl) return createProxyFetch(proxyUrl, proxyBypass);
-  try {
-    return createNodeFetch();
-  } catch {
-    return undefined;
-  }
-}
 
 /** DALL-E model name patterns */
 const DALLE_PATTERN = /^dall-e/i;
@@ -306,7 +286,7 @@ function createClient(
     ...(isOpenCodeGoUrl(baseUrl) && sessionId
       ? { defaultHeaders: getOpenCodeHeaders(sessionId) }
       : {}),
-    ...(sdkFetch ? { fetch: sdkFetch } : {}),
+    fetch: sdkFetch,
   });
 }
 

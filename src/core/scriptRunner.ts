@@ -1,3 +1,4 @@
+/* global process, Buffer -- External scripts run in a desktop child process. */
 /**
  * Script Runner
  * Shared logic for executing scripts/commands via child_process.spawn.

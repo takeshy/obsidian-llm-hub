@@ -1,3 +1,4 @@
+import { Platform } from "obsidian";
 import { DEFAULT_CHAT_WRITE_APPROVAL, type ChatWriteApproval } from "obsidian-llm-hub-common/core";
 import { DEFAULT_HYBRID_SEARCH, type HybridSearchOptions } from "obsidian-llm-hub-common/core";
 import type { WebSearchSettings } from "../core/webSearchMode";
@@ -630,7 +631,7 @@ export function getLocalLlmConfig(
   model: string,
   settings: LlmHubSettings,
 ): LocalLlmConfig | null {
-  if (!isLocalLlmModel(model)) return null;
+  if (Platform.isMobile || !isLocalLlmModel(model)) return null;
   const configs = settings.localLlmConfigs ?? [];
   const isActive = (c: LocalLlmConfig) => c.verified === true && c.enabled !== false;
   const id = getLocalLlmId(model);
@@ -768,6 +769,8 @@ export interface ConversationHistory {
 export function getDefaultModel(settings: LlmHubSettings): ModelType {
   const provider = settings.apiProviders.find(p => p.enabled && p.verified && p.enabledModels?.length > 0);
   if (provider) return `api:${provider.id}:${provider.enabledModels[0]}`;
+  // No runnable model until a provider is configured. Never restore a desktop backend.
+  if (Platform.isMobile) return "api:";
   const cli = settings.cliConfig;
   if (cli?.cliVerified) return "antigravity-cli";
   if (cli?.claudeCliVerified) return "claude-cli";

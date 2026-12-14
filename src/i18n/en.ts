@@ -98,8 +98,6 @@ export const en = {
   "settings.webSearch.apiKey": "{{name}} API key",
   "settings.webSearch.apiKey.desc": "Follows the credential storage setting (plugin files or device-local SecretStorage).",
 
-  "input.hideContext": "Hide model and skill controls",
-  "input.showContext": "Show model and skill controls",
   // Settings - Credential storage
   "settings.credentialStorage": "Credential storage",
   "settings.credentialStorage.mode": "Store API keys in",
@@ -203,6 +201,9 @@ export const en = {
 
   // Settings - API Providers
   "settings.apiProviders": "API providers",
+  "settings.apiProviders.mobile": "Gemini, OpenAI, Anthropic, OpenRouter, Grok and compatible APIs connect directly on mobile. The desktop proxy does not apply. Replies appear after the full response arrives.",
+  "settings.ragMode.mobile": "Build an index from this vault or combine existing vault indexes.",
+  "chat.configMobile": "Open the plugin settings, add an API provider, verify your key, and enable a chat model.",
   "settings.apiProviders.desc": "Connect to OpenAI-compatible API providers (OpenAI, OpenRouter, Grok, etc.)",
   "settings.apiProviderAdd": "Add provider",
   "settings.apiProviderEdit": "Edit provider",

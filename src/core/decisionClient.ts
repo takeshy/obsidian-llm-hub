@@ -1,7 +1,6 @@
-import { Platform } from "obsidian";
-import { geminiCorsFetch, requestDecision, requestDecisions, type DecisionDefinition, type DecisionQuestions, type DecisionResult, type DecisionRequestConfig } from "obsidian-llm-hub-common/core";
+import { requestDecision, requestDecisions, type DecisionDefinition, type DecisionQuestions, type DecisionResult, type DecisionRequestConfig } from "obsidian-llm-hub-common/core";
 import { getRagDecisionConfig, type RagDecisionSettings } from "./ragDecision";
-import { createNodeFetch, createProxyFetch } from "./proxyFetch";
+import { buildSdkFetch } from "./providerFetch";
 
 export { DECISION_TIMEOUT_MS } from "obsidian-llm-hub-common/core";
 
@@ -19,8 +18,7 @@ export async function evaluateDecision(
   const requestConfig: DecisionRequestConfig = {
     provider: config.useGemini ? "gemini" : config.useOpenRouter ? "openrouter" : "jev",
     apiKey: config.apiKey,
-    fetchImpl: options.fetchImpl ?? (settings.proxyUrl?.trim() ? createProxyFetch(settings.proxyUrl, settings.proxyBypass)
-      : Platform.isMobile ? geminiCorsFetch : createNodeFetch()),
+    fetchImpl: options.fetchImpl ?? buildSdkFetch(settings.proxyUrl, settings.proxyBypass),
   };
   return options.questions ? requestDecisions(input, options.questions, requestConfig, options.signal)
     : requestDecision(prompt, input, requestConfig, options.definition, options.signal);

@@ -2,7 +2,7 @@ import { requestUrl } from "obsidian";
 import { GoogleGenAI, type Part } from "@google/genai";
 import type { RagContentType } from "./localRagStorage";
 import { createProxyFetch } from "./proxyFetch";
-import { patchGeminiProxy } from "./gemini";
+import { configureGeminiFetch } from "./gemini";
 import {
   authHeaders,
   fetchEmbeddingModels as fetchEmbeddingModelsShared,
@@ -167,9 +167,7 @@ export async function generateGeminiNativeEmbeddings(
   proxyBypass?: string,
 ): Promise<number[][]> {
   const ai = new GoogleGenAI({ apiKey });
-  if (proxyUrl) {
-    patchGeminiProxy(ai, proxyUrl, proxyBypass);
-  }
+  configureGeminiFetch(ai, proxyUrl, proxyBypass);
 
   // Separate text-only inputs (can be batched) from multimodal inputs (one at a time)
   const textOnlyIndices: number[] = [];

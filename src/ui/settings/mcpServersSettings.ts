@@ -1,3 +1,4 @@
+import { availableMcpServers } from "src/core/platformCapabilities";
 import { Setting, Notice } from "obsidian";
 import { clearMcpToolsCache } from "src/core/mcpTools";
 import { t } from "src/i18n";
@@ -79,7 +80,7 @@ export function displayMcpServersSettings(containerEl: HTMLElement, ctx: Setting
     );
 
   // List existing servers
-  const servers = plugin.settings.mcpServers;
+  const servers = availableMcpServers(plugin.settings.mcpServers);
   if (servers.length === 0) {
     const emptyEl = containerEl.createDiv({ cls: "setting-item-description llm-hub-mcp-empty" });
     emptyEl.textContent = t("settings.mcpNoServers");

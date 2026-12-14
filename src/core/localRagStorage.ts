@@ -247,7 +247,7 @@ export async function loadExternalRagIndex(dirPath: string): Promise<LocalRagInd
  */
 export async function loadExternalRagVectors(dirPath: string): Promise<Float32Array | null> {
   try {
-    const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Buffer> } } }).require?.("fs");
+    const fs = (window as { require?: (id: string) => { promises: { readFile: (p: string) => Promise<Uint8Array> } } }).require?.("fs");
     const path = (window as { require?: (id: string) => { join: (...args: string[]) => string } }).require?.("path");
     if (!fs || !path) return null;
     const buffer = await fs.promises.readFile(path.join(dirPath, VECTORS_FILENAME));

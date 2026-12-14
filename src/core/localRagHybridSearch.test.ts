@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { TFile, type App } from "obsidian";
+import { Platform, TFile, type App } from "obsidian";
 import { ChunkBm25Index } from "obsidian-llm-hub-common/core";
 import { DEFAULT_RAG_SETTING, DEFAULT_SETTINGS, type RagSetting } from "../types";
 import * as jev from "./jevRagFilter";
@@ -58,6 +58,30 @@ describe("hybrid local RAG retrieval", () => {
     await initLocalRagStore().load(f.app, ["test"], { test: setting });
     return searchLocalRagResults("test", "PRJ-123", setting, "key");
   }
+
+  it("loads one mobile index on demand, supports BM25, and never reads external files", async () => {
+    const f = fixture();
+    const store = initLocalRagStore();
+    const external = { ...f.setting, externalIndexPath: "/desktop" };
+    const test = { ...f.setting, hybridSearch: true };
+    Platform.isMobile = true;
+    try {
+      await store.load(f.app, ["test", "external"], { test, external });
+      expect(f.adapter.readBinary).not.toHaveBeenCalled();
+      expect((await store.getStatus(f.app, "external")).chunkCount).toBe(0);
+      expect(mocks.externalIndex).not.toHaveBeenCalled();
+      expect(mocks.externalVectors).not.toHaveBeenCalled();
+      const matches = await searchLocalRagResults("test", "PRJ-123", test, "key");
+      expect(matches.map(match => match.filePath)).toContain("exact.md");
+      await store.getStatus(f.app, "test");
+      expect(f.adapter.readBinary).toHaveBeenCalledTimes(1);
+      await store.getStatus(f.app, "another");
+      await store.getStatus(f.app, "test");
+      expect(f.adapter.readBinary).toHaveBeenCalledTimes(2);
+    } finally {
+      Platform.isMobile = false;
+    }
+  });
 
   it("preserves vector-only scores, ordering and strict threshold without BM25 I/O", async () => {
     const f = fixture();

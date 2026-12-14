@@ -1,4 +1,4 @@
-import { getApiProviderId, type LlmHubSettings } from "../types";
+import { getApiProviderId, getApiProviderModelName, type LlmHubSettings } from "../types";
 import { getJevRagFilterConfig } from "./jevRagFilter";
 import { GEMINI_DECISION_MODEL } from "./geminiRagDecision";
 
@@ -18,7 +18,11 @@ export function getRagDecisionModels(settings: RagDecisionSettings): { value: st
 /** Keep the selected account when loading an earlier Gemini chat-model choice. */
 export function getRagDecisionModel(settings: RagDecisionSettings): string {
   const selected = settings.ragDecisionModel || "jev";
-  return selected.startsWith("api:") ? `api:${getApiProviderId(selected)}:${GEMINI_DECISION_MODEL}` : selected;
+  if (!selected.startsWith("api:")) return selected;
+  // Mobile Test 1.3.119 allowed this selection. Never migrate it to Gemini,
+  // even if the user has since changed the provider type for the same ID.
+  if (getApiProviderModelName(selected) === "gpt-6-luna") return selected;
+  return `api:${getApiProviderId(selected)}:${GEMINI_DECISION_MODEL}`;
 }
 
 /** Missing credentials deactivate evaluation without switching services. */

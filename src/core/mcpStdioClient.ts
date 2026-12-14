@@ -1,3 +1,4 @@
+/* global process, Buffer -- Only the desktop MCP transport spawns child processes. */
 import { normalizeSpawnCommand } from "./commandLine";
 import { requireMcpApproval } from "./mcpApproval";
 // MCP (Model Context Protocol) client for stdio transport
@@ -17,8 +18,7 @@ import type {
 } from "./mcpClient";
 import { MCP_APPS_CLIENT_CAPABILITIES } from "./mcpClient";
 import { mapToolCallToAppResult, mapResourceReadResult } from "./mcpClientUtils";
-import { getChildProcess, type ChildProcessType } from "./cliProvider";
-import * as path from "path";
+import { getChildProcess, getNodeModule, type ChildProcessType } from "./cliProvider";
 
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 const LEGACY_PROTOCOL_VERSION = "2025-11-25";
@@ -51,7 +51,7 @@ export class McpStdioClient implements IMcpClient {
     resolve: (value: unknown) => void;
     reject: (reason: Error) => void;
   }>();
-  private readBuffer = Buffer.alloc(0);
+  private readBuffer: Buffer;
   private initialized = false;
   private stderrLog: string[] = [];
   private processFailure: Error | null = null;
@@ -66,6 +66,7 @@ export class McpStdioClient implements IMcpClient {
     if (!config.command) {
       throw new Error("Stdio MCP transport requires a command");
     }
+    this.readBuffer = Buffer.alloc(0);
     this.config = config;
   }
 
@@ -244,6 +245,7 @@ export class McpStdioClient implements IMcpClient {
     const { command, args } = normalizeSpawnCommand(this.config.command!, this.config.args || []);
     const cwd = this.config.cwd;
     if (this.config.pluginRoot) {
+      const path = getNodeModule<typeof import("path")>("path");
       if (!this.config.pluginData || !cwd) throw new Error("Agent Plugin paths are incomplete");
       const root = path.resolve(this.config.pluginRoot), data = path.resolve(this.config.pluginData), resolvedCwd = path.resolve(cwd);
       const inside = (parent: string, child: string) => child === parent || child.startsWith(parent + path.sep);

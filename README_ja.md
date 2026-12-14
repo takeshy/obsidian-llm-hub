@@ -21,7 +21,6 @@
 - **LLM Connect Hub 連携** - Discord と [Kakeratta](https://kakeratta.net/lp/) に接続し、LLM Hub のモデルや RAG を利用可能
 - **暗号化** - チャット履歴とワークフロー実行ログをパスワード保護
 
-
 ## 対応プロバイダー
 
 | プロバイダー | チャット | Vault ツール | Web 検索 | 画像生成 | RAG |
@@ -1087,9 +1086,24 @@ Geminiは専用の `https://generativelanguage.googleapis.com/v1beta/decisions` 
 
 ## 動作要件
 
-- Obsidian v0.15.0 以上
-- API キー（Gemini、OpenAI、Anthropic、OpenRouter、Grok）、ローカル LLM サーバー、CLI ツールのいずれか1つ以上
-- デスクトップ版のみ（モバイル版は [Gemini Helper](https://github.com/takeshy/obsidian-gemini-helper) を参照）
+- Obsidian 1.13.0 以上（デスクトップ、iOS、Android）
+- チャットには API プロバイダーの設定が必要です。デスクトップではローカル LLM や CLI も選べます。
+
+### モバイル対応（試験版）
+
+**iOS・Android** でも、API モデルとのチャット、RAG による Vault 検索、ワークフローの編集・実行ができます。
+
+| iPhone のチャット画面 | iPhone のワークフロー編集画面 |
+| :---: | :---: |
+| <img src="docs/images/mobile-chat.png" width="280" alt="OpenAI のモデルを選択し、添付、Vault ツール、検索、スキルの操作欄を表示したチャット画面"> | <img src="docs/images/mobile-workflow.png" width="280" alt="generate_html という script ノードと実行・履歴ボタンを表示した calendar ワークフロー"> |
+
+**設定 → LLM Hub → API プロバイダー** でプロバイダーを追加し、キーを検証してモデルを有効にします。Gemini、OpenAI、Anthropic、OpenRouter、Grok、互換 API への通信には Obsidian の HTTP 機能を使います。SecretStorage を使う場合は端末ごとにキーを入力してください。
+
+- 送信ボタンの横にある斜めの矢印をタップすると、キーボードの上にメッセージ入力欄だけを拡大できます。内向きの矢印で下書きを残したまま会話に戻れます。通常表示でも入力中はモデルやスキルの欄が隠れます。会話を広く読みたいときは下向きの矢印で入力欄全体を折りたためます。
+- チャットの回答は受信後にまとめて表示します。停止ボタンを押すと端末側で待機を終了しますが、プロバイダー側で処理が続くことがあります。
+- Vault 内の RAG 索引は必要なときに読み込み、キャッシュは 1 件に絞ります。特に結合索引やメディアファイルを使う場合は、小さなフォルダから試してください。
+- ワークフローでは API モデル、HTTP MCP、`script` ノードによるサンドボックス内の JavaScript 実行を利用できます。CLI、端末パネル、ローカル LLM 設定、stdio MCP、スキルの外部スクリプト、`shell` ノード、Vault 外の RAG 索引はデスクトップ専用です。
+- モバイルでは設定した API に直接接続します。デスクトップのプロキシ設定は適用されません。
 
 ## プライバシー
 

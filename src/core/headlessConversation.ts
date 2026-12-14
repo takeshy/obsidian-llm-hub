@@ -1,4 +1,5 @@
-import { App } from "obsidian";
+import { availableSkillActions } from "src/core/platformCapabilities";
+import { App, Platform } from "obsidian";
 import type { LlmHubPlugin } from "../plugin";
 import type { Message, ToolDefinition, ModelType, ProviderContinuation, WebSearchCitation, WebSearchSource } from "../types";
 import { isApiProviderModel, getApiProviderId, getApiProviderModelName, getDefaultModel, getGeminiApiKey, isLocalLlmModel, getLocalLlmConfig, SKILLS_FOLDER } from "../types";
@@ -77,6 +78,7 @@ export class HeadlessConversationRunner {
       || (options.model ? (options.model as ModelType) : null)
       || getDefaultModel(settings);
 
+    if (Platform.isMobile && !isApiProviderModel(model)) throw new Error("Select an API provider model on mobile.");
     const scoped = options.vaultFolders !== undefined;
     if (scoped && !isApiProviderModel(model)) throw new Error("Scoped conversations require an API model");
 
@@ -111,7 +113,7 @@ export class HeadlessConversationRunner {
     const markerMode = isCliModel || isLocalLlmModel(model);
 
     // Load active folder skills
-    const loadedSkills: LoadedSkill[] = [];
+    const skills: LoadedSkill[] = [];
     const activeSkillPaths = conversation.activeSkillPaths || [];
     if (activeSkillPaths.length > 0) {
       const allSkills = await discoverSkills(this.app, this.plugin.settings.skillsFolder || SKILLS_FOLDER);
@@ -120,13 +122,14 @@ export class HeadlessConversationRunner {
         if (meta) {
           const skill = loadSkill(this.app, meta);
           // Headless marker responses get no follow-up round for [READ_SKILL].
-          loadedSkills.push(markerMode && !skill.instructions && skill.workflows.length
+          skills.push(markerMode && !skill.instructions && skill.workflows.length
             ? await readSkillBody(this.app, meta)
             : skill);
         }
       }
     }
 
+    const loadedSkills = availableSkillActions(skills);
     // Inject skill system prompt
     if (loadedSkills.length > 0) {
       systemPrompt += buildSkillSystemPrompt(loadedSkills, { cliMode: markerMode });

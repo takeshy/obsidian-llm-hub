@@ -1,3 +1,4 @@
+/* global process, Buffer -- CLI providers use the desktop Node runtime. */
 /**
  * CLI Provider abstraction layer
  * Allows using Antigravity CLI, Claude CLI, or Codex CLI as chat backend

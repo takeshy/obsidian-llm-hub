@@ -6,6 +6,6 @@
 	"author": "takeshy",
 	"authorUrl": "https://github.com/takeshy",
 	"fundingUrl": "https://buymeacoffee.com/takeshy",
-	"isDesktopOnly": true,
-	"version": "0.44.11"
+	"isDesktopOnly": false,
+	"version": "0.45.0"
 }
