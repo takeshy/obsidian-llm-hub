@@ -137,7 +137,7 @@ Use **Stop** to release the microphone and playback, then **Call settings** to c
 
 You can edit notes, hide the sidebar, or switch to Search/Workflow while the call continues. Use the Obsidian status bar to return to the call or **Stop** it. Closing the LLM Hub view ends the call.
 
-RAG embedding credentials are independent of the Live provider. For example, OpenAI Live can search an index created with Gemini Embedding 2 using the index's embedding key or a registered Gemini key, even if that Gemini provider is disabled for text chat. RAG evaluation uses the selected decision model: Jev with its own key or the configured OpenRouter key, or Gemini Decisions API (fixed to `gemini-decision-1`) with a registered provider key, independently of chat model selections. The call controls show whether RAG was called, its result count, and actual tool errors.
+RAG embedding credentials are independent of the Live provider. For example, OpenAI Live can search an index created with Gemini Embedding 2 using the index's embedding key or a registered Gemini key, even if that Gemini provider is disabled for text chat. RAG evaluation uses the selected decision model: Jev with its own key or the configured OpenRouter key, or Gemini Decisions API (fixed to `gemini-decision-2`) with a registered provider key, independently of chat model selections. The call controls show whether RAG was called, its result count, and actual tool errors.
 
 Live connects to the official Gemini/OpenAI APIs using the saved key for the provider selected in the dialog. API charges apply, and the response voice is AI generated. Session setup uses the configured HTTP proxy; realtime audio connects directly to the provider and may be unavailable on networks that require a proxy. Deletion, skills, scripts, and MCP are unavailable in standalone Live. Audio recordings are not saved. Stopping, disconnecting, or closing the view releases microphone and playback resources.
 
@@ -468,7 +468,7 @@ Build automated multi-step workflows directly in Markdown files. **No programmin
 
 Choose **Boolean, Noul, Score, Choice, or Multiple questions**. Score/Noul preserve raw numbers and branch at a threshold; Choice routes each choice to its own node. Multiple questions share one API request and save named JSON results for later conditions such as `{{result.urgency}} >= 1.5`. See the [node reference](docs/okf/llm-hub-help/features/workflow-nodes.md#decision-branching) for configuration and examples.
 
-A `decision` node evaluates `input` using its `prompt`, then follows `trueNext` or `falseNext`. Both fields support `{{variables}}`; for Boolean, optional `saveTo` stores `"true"` or `"false"`. Omit `model` to use the configured decision model, or choose a registered Jev/Gemini service in the node editor. Gemini always uses `gemini-decision-1`, independently of chat model selection. API failures, invalid responses, and cancellation stop execution without selecting a branch. Cloud API charges apply.
+A `decision` node evaluates `input` using its `prompt`, then follows `trueNext` or `falseNext`. Both fields support `{{variables}}`; for Boolean, optional `saveTo` stores `"true"` or `"false"`. Omit `model` to use the configured decision model, or choose a registered Jev/Gemini service in the node editor. Gemini always uses `gemini-decision-2`, independently of chat model selection. API failures, invalid responses, and cancellation stop execution without selecting a branch. Cloud API charges apply.
 
 ```hub-workflow
 name: Decision routing
@@ -1045,7 +1045,7 @@ Japanese and other CJK text use word segmentation with `Intl.Segmenter`; older r
 
 #### Reranking RAG results with Jev or Gemini
 
-Choose **Decision model** in **Settings → RAG evaluation**. The list includes Jev when its direct or selected OpenRouter credentials are configured, and Gemini Decisions API (`gemini-decision-1`) when a Gemini provider API key is saved. Gemini evaluation is independent of provider enablement, chat verification, and selected chat models. The choice applies across Chat, RAG Search, Workflows, Discord, and Live RAG searches. Existing settings keep Jev selected. If the selected provider or key is removed, evaluation is inactive until you choose an available model.
+Choose **Decision model** in **Settings → RAG evaluation**. The list includes Jev when its direct or selected OpenRouter credentials are configured, and Gemini Decisions API (`gemini-decision-2`) when a Gemini provider API key is saved. Gemini evaluation is independent of provider enablement, chat verification, and selected chat models. The choice applies across Chat, RAG Search, Workflows, Discord, and Live RAG searches. Existing Gemini Decision 1 selections use Decision 2 with the same account. Jev selections stay unchanged. If the selected provider or key is removed, evaluation is inactive until you choose an available model.
 
 Use the **Rerank RAG results with the decision model** ON/OFF toggle per index. Settings keep the same toggle and **Search until an answer is found** checkbox; there is no separate filter/rerank mode selector or candidate-count input. Existing enabled filter settings remain enabled and now use Score reranking. New indexes default to OFF. Older global preferences are used only when the index has no per-index choice.
 
@@ -1062,7 +1062,7 @@ Evaluation uses the selected cloud API; more candidates or repeated batches incr
 - Enter a TypeSafe API key from the [TypeSafe console](https://console.typesafe.ai/). Direct requests use the [official System One endpoint](https://docs.typesafe.ai/api/system-one).
 - Or select **Use the OpenRouter key** when an OpenRouter provider key is configured.
 
-Gemini evaluation uses the dedicated `https://generativelanguage.googleapis.com/v1beta/decisions` endpoint with `gemini-decision-1`, `input`, and Score `questions`. It reads `answers` with the same relevance rubric, timeout, caching, media handling, and fallback behavior as Jev.
+Gemini evaluation uses the dedicated `https://generativelanguage.googleapis.com/v1beta/decisions` endpoint with `gemini-decision-2`, `input`, and Score `questions`. It reads `answers` with the same relevance rubric, timeout, caching, media handling, and fallback behavior as Jev.
 
 ![Jev RAG settings](docs/images/jev_setting.png)
 

@@ -1,5 +1,9 @@
 # Shared library package
 
+Version 0.2.15-decision.2 is a local build of 0.2.15. It exports the Gemini Decision 2 model ID for RAG, workflow specifications and decision requests. The decision node editor upgrades saved Decision 1 selections on the same account. The archive integrity is `sha512-UQyHv6h5Wq6q530dA58aI3HrYaeFAY5k4H3KQNRIHwWKtbYM1uplFRF10Tk1Fb+YzZrpbLXPvvEjKj6YElzzTA==`.
+
+To reproduce the archive, extract `obsidian-llm-hub-common-0.2.15.tgz`, run `git apply -p1 /path/to/vendor/decision-2.patch` inside the extracted `package` directory, then run `npm pack --ignore-scripts`.
+
 Version 0.2.15 adds a mobile composer expand callback and lets hosts omit shell commands from the workflow specification while keeping sandboxed JavaScript available. The archive integrity is `sha512-7+JkiM3AgcAsZ+lgxdAE87dolXu897Doc6ZEMXzbq1bNfly+EJ9oo22GjuV/Mh7n/H5VxLE0RG0fTKqMg91WlA==`.
 
 Version 0.2.14 stacks the workflow file list and preview on narrow screens to keep both actions visible. Live can also hide workflow progress while keeping prompts and approvals. The archive integrity is `sha512-PL+bosR3eY/FK/xQ+rktNt8qwk5cF89aOsxAiFgrIalrVW/J6LLk58C1NIc1rxz4vrkToN6iXa24P/Uov4d1Jw==`.

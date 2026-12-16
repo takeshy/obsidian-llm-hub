@@ -45,7 +45,7 @@ for batch decisions. API failures, missing/invalid answers, cancellation, and th
 batch results. Cloud API charges apply.
 
 LLM Hub uses the decision model configured in Settings → RAG evaluation, unless
-`model` selects `jev` or a registered `api:{providerId}:gemini-decision-1` account.
+`model` selects `jev` or a registered `api:{providerId}:gemini-decision-2` account.
 Gemini only requires a saved provider key; it is independent of chat enablement.
 
 ## Score and Noul thresholds

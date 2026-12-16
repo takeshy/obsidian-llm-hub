@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
-import { configureWorkflowHost, workflowHost, WorkflowExecutor, parseWorkflowFromMarkdown } from "obsidian-llm-hub-common/workflow";
+import { NodeEditorModal } from "obsidian-llm-hub-common/modals";
+import { configureWorkflowHost, workflowHost, WorkflowExecutor, parseWorkflowFromMarkdown, WORKFLOW_SPECIFICATION } from "obsidian-llm-hub-common/workflow";
 import { DEFAULT_SETTINGS, type ApiProviderConfig } from "../types";
 import type { LlmHubPlugin } from "../plugin";
 import { createNodeFetch } from "../core/proxyFetch";
@@ -8,7 +9,7 @@ import { handleDecisionNode } from "./handlers/decision";
 
 vi.mock("obsidian", async original => ({ ...await original<object>(), parseYaml: JSON.parse }));
 vi.mock("../core/proxyFetch", () => ({ createNodeFetch: vi.fn(), createProxyFetch: vi.fn() }));
-const settings = { ...DEFAULT_SETTINGS, ragDecisionModel: "api:g:gemini-decision-1", apiProviders: [{
+const settings = { ...DEFAULT_SETTINGS, ragDecisionModel: "api:g:gemini-decision-2", apiProviders: [{
   id: "g", name: "Gemini", type: "gemini", apiKey: "key", baseUrl: "", enabled: false, verified: false, enabledModels: [], availableModels: [],
 }] as ApiProviderConfig[] };
 const plugin = { settings } as LlmHubPlugin;
@@ -17,6 +18,16 @@ beforeEach(() => { request.mockReset(); vi.mocked(createNodeFetch).mockReturnVal
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("decision workflow host", () => {
+  it("documents Decision 2 and upgrades a saved Decision 1 node on the same account", async () => {
+    expect(WORKFLOW_SPECIFICATION).toContain("gemini-decision-2");
+    const onSave = vi.fn();
+    const editor = new NodeEditorModal({} as App, {
+      id: "judge", type: "decision", properties: { model: "api:g:gemini-decision-1" },
+    }, onSave);
+    await editor["save"]();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ properties: { model: "api:g:gemini-decision-2" } }));
+  });
+
   it.each([true, false])("interpolates evidence and executes only the chosen branch (%s)", async choice => {
     const previous = workflowHost();
     request.mockResolvedValue(new Response(JSON.stringify({ answers: { decision: { type: "choice", choice: String(choice) } } })));
@@ -77,7 +88,9 @@ describe("typed decision workflow results", () => {
       expect(result.context.variables.get("category")).toBe("refund");
       expect(JSON.parse(String(result.context.variables.get("results")))).toEqual({ refund: 0.99, category: "refund", urgency: 1.8 });
       expect(request).toHaveBeenCalledOnce();
-      expect(Object.keys(JSON.parse(String(request.mock.calls[0][1]?.body)).questions)).toEqual(["refund", "category", "urgency"]);
+      const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+      expect(body.model).toBe("gemini-decision-2");
+      expect(Object.keys(body.questions)).toEqual(["refund", "category", "urgency"]);
     } finally { configureWorkflowHost(previous); }
   });
 });

@@ -1,7 +1,8 @@
+import { GEMINI_DECISION_MODEL } from "obsidian-llm-hub-common/core";
 import type { RagPdfImage } from "./ragPdfImages";
 
+export { GEMINI_DECISION_MODEL };
 export const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-export const GEMINI_DECISION_MODEL = "gemini-decision-1";
 
 /** Same Decisions API contract as KiokuFlow's rag-rerank.server.ts. */
 export function buildGeminiRagDecisionRequest(

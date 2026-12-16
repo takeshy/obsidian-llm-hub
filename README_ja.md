@@ -137,7 +137,7 @@ AI の編集中も今のノートを表示したままにするには、Vault �
 
 通話中もノートの編集、サイドバーの非表示、検索・ワークフロータブへの切り替えができます。Obsidianのステータスバーから通話画面へ戻る・**「停止」**の操作ができます。LLM Hubビューを閉じると通話を終了します。
 
-RAGの埋め込み認証はライブ用プロバイダーとは独立しています。たとえばOpenAIのライブ会話からGemini Embedding 2のインデックスを検索する場合は、RAG専用キーまたは登録済みGeminiキーを使います。Geminiプロバイダーがテキストチャット用に無効でも利用できます。RAG判定は選択した判定モデルを使います。Jevは専用APIキーまたは設定済みOpenRouterキー、Geminiは登録済みのプロバイダーキーで `gemini-decision-1` を使い、チャット用モデルの選択状態には依存しません。ライブ画面にはRAGの未実行・結果件数・実際のツールエラーを表示します。
+RAGの埋め込み認証はライブ用プロバイダーとは独立しています。たとえばOpenAIのライブ会話からGemini Embedding 2のインデックスを検索する場合は、RAG専用キーまたは登録済みGeminiキーを使います。Geminiプロバイダーがテキストチャット用に無効でも利用できます。RAG判定は選択した判定モデルを使います。Jevは専用APIキーまたは設定済みOpenRouterキー、Geminiは登録済みのプロバイダーキーで `gemini-decision-2` を使い、チャット用モデルの選択状態には依存しません。ライブ画面にはRAGの未実行・結果件数・実際のツールエラーを表示します。
 
 ライブ画面で選んだプロバイダーの保存済みAPIキーで、Gemini／OpenAIの公式APIへ接続します。API利用料がかかり、応答音声はAIが生成します。接続の準備にはHTTPプロキシ設定を使用しますが、リアルタイム音声はプロバイダーへ直接接続するため、プロキシが必須のネットワークでは利用できない場合があります。チャット連携がオフの場合、ライブ会話では削除・スキル・スクリプト・MCPは利用できません。音声録音は保存せず、停止・切断・画面を閉じる操作でマイクと再生リソースを解放します。
 
@@ -468,7 +468,7 @@ Markdown ファイル内で自動化ワークフローを構築。**プログラ
 
 判定方式は **Boolean／Noul（確率）／Score（採点）／Choice（選択）／複数質問** に対応します。Score・Noulは生の数値を保存し閾値で分岐、Choiceは選択肢ごとのノードへ分岐します。複数質問は1回のAPI呼び出しでまとめて判定し、JSONの結果を `{{result.urgency}}` などで後続の条件から参照できます。詳細と例は[ノードのヘルプ](docs/okf/llm-hub-help/features/workflow-nodes.md#decision-branching)を参照してください。
 
-`decision` ノードの `prompt` に判定指示、`input` に対象データを指定すると、結果に応じて `trueNext`／`falseNext` に分岐します。`{{変数}}` を展開でき、Booleanの `saveTo` には `"true"`／`"false"` が保存されます。モデル未指定時は設定の判定モデルを使います。ノードのモデル欄から登録済みのJev・Geminiを指定することもできます。Geminiはチャット用モデルの選択に関係なく `gemini-decision-1` 固定です。APIエラー・不正な応答・キャンセル時は分岐せず停止します。判定はクラウドAPIを利用します。
+`decision` ノードの `prompt` に判定指示、`input` に対象データを指定すると、結果に応じて `trueNext`／`falseNext` に分岐します。`{{変数}}` を展開でき、Booleanの `saveTo` には `"true"`／`"false"` が保存されます。モデル未指定時は設定の判定モデルを使います。ノードのモデル欄から登録済みのJev・Geminiを指定することもできます。Geminiはチャット用モデルの選択に関係なく `gemini-decision-2` 固定です。APIエラー・不正な応答・キャンセル時は分岐せず停止します。判定はクラウドAPIを利用します。
 
 ```hub-workflow
 name: Decision routing
@@ -1042,7 +1042,7 @@ RAG設定ごとに **ハイブリッド検索** を有効化できます（既�
 
 #### Jev・GeminiによるRAG結果の並べ替え
 
-**設定 → RAG判定 → 判定モデル** で、JevまたはGemini Decisions API（`gemini-decision-1` 固定）を選べます。Jevは直接のAPIキーか選択済みのOpenRouterキーがある場合、GeminiはAPIプロバイダーにキーが登録済みなら表示します。チャット用モデルの選択・プロバイダーの有効化・チャット用の検証は不要です。Chat・RAG Search・Workflow・Discord・ライブ会話のRAG検索で共通です。既存設定はJevを引き継ぎます。選択したプロバイダーやキーを削除すると、利用可能なモデルを選び直すまで判定は無効になります。
+**設定 → RAG判定 → 判定モデル** で、JevまたはGemini Decisions API（`gemini-decision-2` 固定）を選べます。Jevは直接のAPIキーか選択済みのOpenRouterキーがある場合、GeminiはAPIプロバイダーにキーが登録済みなら表示します。チャット用モデルの選択・プロバイダーの有効化・チャット用の検証は不要です。Chat・RAG Search・Workflow・Discord・ライブ会話のRAG検索で共通です。Gemini Decision 1を選択済みの場合は、同じアカウントでDecision 2を使います。Jevの設定は変わりません。選択したプロバイダーやキーを削除すると、利用可能なモデルを選び直すまで判定は無効になります。
 
 索引ごとの **判定モデルでRAG結果を並べ替える** ON／OFFトグルと、**回答が見つかるまで検索する** チェックボックスを使います。設定UIは従来と同じ構成で、フィルタ／リランクのモード選択や候補数の入力欄はありません。既存のJevフィルタがONなら、そのまま採点・並べ替えが有効になります。新規索引は既定OFFです。索引ごとの指定がない古い設定だけ、以前の全体ON／OFFを引き継ぎます。
 
@@ -1059,7 +1059,7 @@ RAG設定ごとに **ハイブリッド検索** を有効化できます（既�
 - [TypeSafe公式コンソール](https://console.typesafe.ai/)のAPIキーを入力します。直接接続では[公式System One API](https://docs.typesafe.ai/api/system-one)を使います。
 - または、OpenRouterのキーが登録済みなら **OpenRouterのキーを使う** を有効にします。
 
-Geminiは専用の `https://generativelanguage.googleapis.com/v1beta/decisions` に `gemini-decision-1`・`input`・Score形式の `questions` を送り、`answers` から採点結果を読み取ります。関連度の基準・タイムアウト・キャッシュ・画像処理・失敗時の動作はJevと共通です。
+Geminiは専用の `https://generativelanguage.googleapis.com/v1beta/decisions` に `gemini-decision-2`・`input`・Score形式の `questions` を送り、`answers` から採点結果を読み取ります。関連度の基準・タイムアウト・キャッシュ・画像処理・失敗時の動作はJevと共通です。
 
 ![JevのRAG設定](docs/images/jev_setting.png)
 

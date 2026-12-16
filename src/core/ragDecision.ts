@@ -15,7 +15,7 @@ export function getRagDecisionModels(settings: RagDecisionSettings): { value: st
   return models;
 }
 
-/** Keep the selected account when loading an earlier Gemini chat-model choice. */
+/** Keep the selected account when loading older Gemini decision or chat models. */
 export function getRagDecisionModel(settings: RagDecisionSettings): string {
   const selected = settings.ragDecisionModel || "jev";
   if (!selected.startsWith("api:")) return selected;

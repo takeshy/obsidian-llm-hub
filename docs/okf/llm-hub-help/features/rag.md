@@ -65,7 +65,7 @@ Each RAG setting controls retrieval:
 # Reranking with Jev or Gemini
 
 Choose the decision model in Settings → RAG evaluation. Jev requires a direct
-TypeSafe key or the selected OpenRouter key. Gemini uses the fixed `gemini-decision-1` model whenever a Gemini provider key is
+TypeSafe key or the selected OpenRouter key. Gemini uses the fixed `gemini-decision-2` model whenever a Gemini provider key is
 saved, regardless of chat model selection, chat verification, or provider enablement. The choice applies to all
 RAG callers. Existing settings keep Jev; an unavailable selection disables evaluation
 until a configured model is selected. Gemini uses its dedicated `/v1beta/decisions` endpoint with `input` and Score

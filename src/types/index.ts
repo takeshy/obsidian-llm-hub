@@ -169,7 +169,7 @@ export interface LlmHubSettings {
   jevRagFilterEnabled: boolean;
   jevApiKey: string;
   jevUseOpenRouter: boolean;
-  /** Jev or Gemini's fixed decision model (api:{providerId}:gemini-decision-1). */
+  /** Jev or Gemini's fixed decision model (api:{providerId}:gemini-decision-2). */
   ragDecisionModel: string;
   chatRoutingEnabled: boolean;
 

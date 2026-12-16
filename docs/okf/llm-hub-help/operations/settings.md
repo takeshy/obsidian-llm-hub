@@ -117,7 +117,7 @@ The Slash Commands section manages reusable `/command` prompts. Each command can
 # RAG Settings
 
 Select a decision model under Settings → RAG evaluation: configured Jev or
-Gemini Decisions API (`gemini-decision-1`) with a saved provider key. Chat model
+Gemini Decisions API (`gemini-decision-2`) with a saved provider key. Chat model
 selection, chat verification, and provider enablement do not affect Gemini evaluation. Existing settings
 keep Jev. An unavailable selection disables evaluation until another model is selected.
 

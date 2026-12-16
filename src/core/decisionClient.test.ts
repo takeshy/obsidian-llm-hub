@@ -15,7 +15,7 @@ describe("decision API choices", () => {
     for (const value of [true, false]) {
       const request = vi.fn<typeof fetch>().mockResolvedValue(answer(String(value)));
       const configured = { ...settings,
-        ragDecisionModel: provider === "gemini" ? "api:g:gemini-decision-1" : "jev",
+        ragDecisionModel: provider === "gemini" ? "api:g:gemini-decision-2" : "jev",
         jevUseOpenRouter: provider === "router",
         apiProviders: [gemini, { ...gemini, id: "router", type: "openrouter" as const, apiKey: "router-key" }],
       };
@@ -27,7 +27,7 @@ describe("decision API choices", () => {
       expect(headers.get("x-goog-api-key")).toBe(provider === "gemini" ? "gemini-key" : null);
       expect(headers.get("authorization")).toBe(provider === "gemini" ? null : `Bearer ${provider === "router" ? "router-key" : "jev-key"}`);
       const body = JSON.parse(String(init?.body));
-      expect(body.model).toBe(provider === "gemini" ? "gemini-decision-1" : provider === "router" ? "~typesafe/jev-latest" : "jev-latest");
+      expect(body.model).toBe(provider === "gemini" ? "gemini-decision-2" : provider === "router" ? "~typesafe/jev-latest" : "jev-latest");
       expect(body.questions.decision).toMatchObject({ type: "choice", criteria: { true: expect.any(String), false: expect.any(String) } });
       expect(body.questions.decision.instructions).toContain("Is the request urgent?");
       if (provider === "gemini") expect(body.input).toEqual([{ type: "text", text: "Please help now" }]);
@@ -35,11 +35,12 @@ describe("decision API choices", () => {
     }
   });
 
-  it("allows a node to override the shared model without changing settings", async () => {
+  it.each(["api:g:gemini-decision-1", "api:g:gemini-decision-2"])("uses Decision 2 for node override %s without changing settings", async model => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(answer("true"));
-    expect(await evaluateDecision("Question", "Evidence", settings, { model: "api:g:gemini-decision-1", fetchImpl: request })).toBe(true);
+    expect(await evaluateDecision("Question", "Evidence", settings, { model, fetchImpl: request })).toBe(true);
     expect(settings.ragDecisionModel).toBe("jev");
     expect(request.mock.calls[0][0]).toContain("googleapis.com/v1beta/decisions");
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body)).model).toBe("gemini-decision-2");
   });
 
   it.each([
@@ -55,7 +56,7 @@ describe("decision API choices", () => {
   it("rejects missing instructions and missing selected credentials without a request or model fallback", async () => {
     const request = vi.fn<typeof fetch>();
     await expect(evaluateDecision(" ", "Evidence", settings, { fetchImpl: request })).rejects.toThrow("instructions are required");
-    await expect(evaluateDecision("Question", "Evidence", settings, { model: "api:missing:gemini-decision-1", fetchImpl: request })).rejects.toThrow("not configured");
+    await expect(evaluateDecision("Question", "Evidence", settings, { model: "api:missing:gemini-decision-2", fetchImpl: request })).rejects.toThrow("not configured");
     expect(request).not.toHaveBeenCalled();
   });
 

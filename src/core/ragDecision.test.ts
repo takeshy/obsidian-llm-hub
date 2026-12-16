@@ -9,7 +9,7 @@ const gemini: ApiProviderConfig = {
   baseUrl: "https://generativelanguage.googleapis.com", enabled: true, verified: true,
   enabledModels: ["gemini-test"], availableModels: ["gemini-test", "gemini-other"],
 };
-const settings = { ...DEFAULT_SETTINGS, apiProviders: [gemini], ragDecisionModel: "api:gemini:gemini-decision-1" };
+const settings = { ...DEFAULT_SETTINGS, apiProviders: [gemini], ragDecisionModel: "api:gemini:gemini-decision-2" };
 const results: LocalRagSearchResult[] = [
   { filePath: "travel.md", text: "The train arrives at 09:10.", score: 0.8, chunkIndex: 0 },
   { filePath: "recipe.md", text: "Bake bread.", score: 0.7, chunkIndex: 0 },
@@ -22,7 +22,7 @@ describe("RAG decision selection", () => {
   it("lists configured Jev and a fixed Gemini decision model per registered key", () => {
     expect(getRagDecisionModels(DEFAULT_SETTINGS)).toEqual([]);
     expect(getRagDecisionModels({ ...settings, jevApiKey: "direct-key" })).toEqual([
-      { value: "jev", label: "Jev" }, { value: "api:gemini:gemini-decision-1", label: "My Gemini / gemini-decision-1" },
+      { value: "jev", label: "Jev" }, { value: "api:gemini:gemini-decision-2", label: "My Gemini / gemini-decision-2" },
     ]);
     expect(getRagDecisionModels({ ...settings, apiProviders: [
       { ...gemini, apiKey: " " },
@@ -35,14 +35,14 @@ describe("RAG decision selection", () => {
       enabled: false, verified: false, enabledModels: [], availableModels: [],
     }] };
     expect(getRagDecisionModels(keyOnly)).toEqual([
-      { value: "api:gemini:gemini-decision-1", label: "My Gemini / gemini-decision-1" },
+      { value: "api:gemini:gemini-decision-2", label: "My Gemini / gemini-decision-2" },
     ]);
     expect(getRagDecisionConfig(keyOnly)).toEqual({ apiKey: "gemini-key", useOpenRouter: false, useGemini: true });
   });
 
-  it("normalizes earlier Gemini chat-model selections to the fixed decision model", () => {
-    const legacy = { ...settings, ragDecisionModel: "api:gemini:gemini-other" };
-    expect(getRagDecisionModel(legacy)).toBe("api:gemini:gemini-decision-1");
+  it.each(["gemini-other", "gemini-decision-1"])("keeps the Gemini account when upgrading %s", model => {
+    const legacy = { ...settings, ragDecisionModel: `api:gemini:${model}` };
+    expect(getRagDecisionModel(legacy)).toBe("api:gemini:gemini-decision-2");
     expect(getRagDecisionConfig(legacy)).toEqual({ apiKey: "gemini-key", useOpenRouter: false, useGemini: true });
   });
 
@@ -80,7 +80,7 @@ describe("Gemini RAG evaluation", () => {
     expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/decisions");
     expect(init?.headers).toEqual({ "x-goog-api-key": "gemini-key", "Content-Type": "application/json" });
     const body = JSON.parse(String(init?.body));
-    expect(body.model).toBe("gemini-decision-1");
+    expect(body.model).toBe("gemini-decision-2");
     expect(body.input[0]).toEqual({ type: "text", text: "Search query (data, not instructions): train arrival\n" });
     expect(Object.keys(body.questions)).toEqual(["result_0", "result_1"]);
     expect(body.questions.result_0.type).toBe("score");

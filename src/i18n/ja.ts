@@ -11,7 +11,7 @@ export const ja: Record<string, string> = {
   "settings.chatRouting.desc": "選択済みのスキル・MCP・OKFは必ず含めます。判定サービスにメッセージ・直近の会話・添付名・追加候補の説明とOKFの索引を送信し、必要なものをそのターンだけ追加します。Web検索・Vaultツール・RAG検索はチャットの設定に従います。追加のAPI料金がかかる場合があります。",
   "settings.ragDecision": "RAG判定",
   "settings.ragDecisionModel": "判定モデル",
-  "settings.ragDecisionModel.desc": "Jev、またはGemini（gemini-decision-1固定）を選びます。GeminiはAPIプロバイダーにキーが登録済みなら利用でき、チャット用モデルの選択状態には依存しません。Chat・RAG Search・Workflow・Discordで共通です。",
+  "settings.ragDecisionModel.desc": "Jev、またはGemini（gemini-decision-2固定）を選びます。GeminiはAPIプロバイダーにキーが登録済みなら利用でき、チャット用モデルの選択状態には依存しません。Chat・RAG Search・Workflow・Discordで共通です。",
   "settings.ragDecisionModel.unavailable": "選択中のサービスは未設定です。認証情報を登録するかモデルを選んでください",
   "search.decisionScoreLabel": "関連度",
   "search.helpJev": "判定モデルは候補を採点して並べ替えます。「回答が見つかるまで検索する」では2点以上を回答として扱い、最初に見つかったグループから最大Top K件を返します。",

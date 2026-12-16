@@ -1,0 +1,72 @@
+diff --git original/dist/core/decision.d.ts package/dist/core/decision.d.ts
+index c9abcb0..8eb979d 100644
+--- original/dist/core/decision.d.ts
++++ package/dist/core/decision.d.ts
+@@ -1,3 +1,4 @@
++export declare const GEMINI_DECISION_MODEL = "gemini-decision-2";
+ export declare const DECISION_TIMEOUT_MS = 20000;
+ export type DecisionDefinition = {
+     type: "boolean";
+diff --git original/dist/core/decision.js package/dist/core/decision.js
+index ceea9e3..93c2ecc 100644
+--- original/dist/core/decision.js
++++ package/dist/core/decision.js
+@@ -1,6 +1,6 @@
+ // Contract: https://docs.typesafe.ai/api/system-one.md (named questions and typed answers).
+ const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
+-const GEMINI_DECISION_MODEL = "gemini-decision-1";
++export const GEMINI_DECISION_MODEL = "gemini-decision-2";
+ const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
+ const JEV_MODEL = "~typesafe/jev-latest";
+ const TYPESAFE_DECISIONS_URL = "https://api.typesafe.ai/v1/systemone";
+diff --git original/dist/ui/workflow/NodeEditorModal.js package/dist/ui/workflow/NodeEditorModal.js
+index b390408..61c32b6 100644
+--- original/dist/ui/workflow/NodeEditorModal.js
++++ package/dist/ui/workflow/NodeEditorModal.js
+@@ -1,5 +1,6 @@
+ import { Modal, Setting, TFile } from "obsidian";
+ import { t } from "../../i18n/index.js";
++import { GEMINI_DECISION_MODEL } from "../../core/decision.js";
+ import { cls } from "../../core/classPrefix.js";
+ import { getWorkflowNodeTypeLabel } from "../../workflow/nodeLabels.js";
+ import { workflowHost } from "../../workflow/host.js";
+@@ -48,6 +49,9 @@ export class NodeEditorModal extends Modal {
+         this.node = node;
+         this.onSave = onSave;
+         this.editedProperties = { ...node.properties };
++        if (node.type === "decision" && typeof this.editedProperties.model === "string") {
++            this.editedProperties.model = this.editedProperties.model.replace(/^api:([^:]+):gemini-decision-1$/, `api:$1:${GEMINI_DECISION_MODEL}`);
++        }
+         this.editedNext = node.next;
+         this.editedTrueNext = node.trueNext;
+         this.editedFalseNext = node.falseNext;
+diff --git original/dist/workflow/spec.js package/dist/workflow/spec.js
+index 6f0b2f9..f04af9f 100644
+--- original/dist/workflow/spec.js
++++ package/dist/workflow/spec.js
+@@ -1,5 +1,6 @@
+ // The workflow format the AI writes against. It describes the shared workflow executor,
+ // so it lives beside it: a node documented here is a node every plugin can run.
++import { GEMINI_DECISION_MODEL } from "../core/decision.js";
+ export function getWorkflowSpecification(context) {
+     const modelList = context.modelNames.join(", ");
+     // Build MCP servers list
+@@ -161,5 +162,5 @@ Conditional branching.
+ #### decision
+-Evaluate shared input through Jev or Gemini Decisions API. Gemini always uses gemini-decision-1, independently of chat models.
++Evaluate shared input through Jev or Gemini Decisions API. Gemini always uses ${GEMINI_DECISION_MODEL}, independently of chat models.
+ - **decisionType** (optional): boolean (default), noul, score, choice, or batch.
+ - **prompt** (required for single questions): Instructions or a question. Supports {{variables}}.
+ - **input** (optional): Shared evidence to evaluate; supports {{variables}}.
+diff --git original/package.json package/package.json
+index 540bd2a..629ab53 100644
+--- original/package.json
++++ package/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "obsidian-llm-hub-common",
+-  "version": "0.2.15",
++  "version": "0.2.15-decision.2",
+   "description": "Shared React chat UI, workflow engine and core services for Obsidian AI plugins",
+   "license": "MIT",
+   "type": "module",
