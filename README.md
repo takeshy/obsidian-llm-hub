@@ -1124,10 +1124,9 @@ In **Settings → LLM Hub → API providers**, add a provider, verify the key, a
 **Data sent to third-party services:**
 - Workflow `http` nodes can send data to any URL specified in the workflow
 
-**CLI providers (optional):**
-- When CLI mode is enabled, external CLI tools (gemini, claude, codex) are executed via child_process
-- This only occurs when explicitly configured and verified by the user
-- CLI mode executes external CLI tools via child_process
+**Desktop file access and command execution**
+- External RAG uses Node.js `fs` to read indexes and source files outside the vault. CLI integrations also use it to locate executables and create temporary files for prompts, settings, or attachments.
+- CLI providers, the terminal, stdio MCP servers, skill scripts, and workflow `shell` nodes can launch local programs through `child_process`. These programs run with your account's permissions. Review commands and scripts before enabling or running them.
 
 **Discord bot (optional):**
 - When enabled, the plugin connects to Discord via WebSocket Gateway and sends user messages to the configured LLM provider

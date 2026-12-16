@@ -1,0 +1,175 @@
+diff --git a/dist/ui/workflow/EditConfirmationModal.js b/dist/ui/workflow/EditConfirmationModal.js
+index b538688..e725e49 100644
+--- a/dist/ui/workflow/EditConfirmationModal.js
++++ b/dist/ui/workflow/EditConfirmationModal.js
+@@ -271,8 +271,8 @@ export class EditConfirmationModal extends Modal {
+                 position: "fixed",
+                 margin: "0",
+                 transform: "none",
+-                left: `${rect.left}px`,
+-                top: `${rect.top}px`,
++                "--edit-confirm-left": `${rect.left}px`,
++                "--edit-confirm-top": `${rect.top}px`,
+             });
+             document.addEventListener("mousemove", onMouseMove);
+             document.addEventListener("mouseup", onMouseUp);
+@@ -284,8 +284,8 @@ export class EditConfirmationModal extends Modal {
+             const deltaX = e.clientX - this.dragStartX;
+             const deltaY = e.clientY - this.dragStartY;
+             modalEl.setCssProps({
+-                left: `${this.modalStartX + deltaX}px`,
+-                top: `${this.modalStartY + deltaY}px`,
++                "--edit-confirm-left": `${this.modalStartX + deltaX}px`,
++                "--edit-confirm-top": `${this.modalStartY + deltaY}px`,
+             });
+         };
+         const onMouseUp = () => {
+@@ -312,10 +312,10 @@ export class EditConfirmationModal extends Modal {
+                 position: "fixed",
+                 margin: "0",
+                 transform: "none",
+-                left: `${rect.left}px`,
+-                top: `${rect.top}px`,
+-                width: `${rect.width}px`,
+-                height: `${rect.height}px`,
++                "--edit-confirm-left": `${rect.left}px`,
++                "--edit-confirm-top": `${rect.top}px`,
++                "--edit-confirm-width": `${rect.width}px`,
++                "--edit-confirm-height": `${rect.height}px`,
+             });
+             document.addEventListener("mousemove", onMouseMove);
+             document.addEventListener("mouseup", onMouseUp);
+@@ -347,10 +347,10 @@ export class EditConfirmationModal extends Modal {
+                 newTop = this.modalStartY + (this.resizeStartHeight - newHeight);
+             }
+             modalEl.setCssProps({
+-                width: `${newWidth}px`,
+-                height: `${newHeight}px`,
+-                left: `${newLeft}px`,
+-                top: `${newTop}px`,
++                "--edit-confirm-width": `${newWidth}px`,
++                "--edit-confirm-height": `${newHeight}px`,
++                "--edit-confirm-left": `${newLeft}px`,
++                "--edit-confirm-top": `${newTop}px`,
+             });
+         };
+         const onMouseUp = () => {
+diff --git a/package.json b/package.json
+index 629ab53..87bc596 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "obsidian-llm-hub-common",
+-  "version": "0.2.15-decision.2",
++  "version": "0.2.15-decision.3",
+   "description": "Shared React chat UI, workflow engine and core services for Obsidian AI plugins",
+   "license": "MIT",
+   "type": "module",
+diff --git a/styles.css b/styles.css
+index 6de0ef1..db082bf 100644
+--- a/styles.css
++++ b/styles.css
+@@ -54,7 +54,9 @@
+
+ .workspace-split.mod-left-split.chat-ui-wide-sidebar,
+ .workspace-split.mod-right-split.chat-ui-wide-sidebar {
+-  width: min(50vw, 800px) !important;
++  /* Constrain the split without overwriting Obsidian's inline width. */
++  min-width: min(50vw, 800px);
++  max-width: min(50vw, 800px);
+ }
+
+ .is-mobile .chat-ui-sidebar-width-btn {
+@@ -1159,6 +1161,7 @@ button.chat-ui-fork-btn {
+ }
+
+ .chat-ui-input {
++  height: var(--chat-ui-input-height, auto);
+   flex: 1;
+   resize: none;
+   border: 1px solid var(--background-modifier-border);
+@@ -1252,8 +1255,20 @@ button.chat-ui-fork-btn {
+ .chat-ui-expand-input-btn,
+ .chat-ui-shrink-input-btn { color: var(--text-muted); }
+
+-.chat-ui-composer,
+-.chat-ui-composer-panel { display: contents; }
++.chat-ui-composer {
++  flex: 1;
++  min-width: 0;
++}
++
++.chat-ui-composer-panel {
++  display: flex;
++  align-items: flex-end;
++  gap: 4px;
++}
++
++.chat-ui-composer-panel > .chat-ui-input {
++  min-width: 0;
++}
+
+ .chat-ui-input-modal {
+   position: fixed;
+@@ -1278,12 +1293,12 @@ button.chat-ui-fork-btn {
+   box-shadow: var(--shadow-l);
+ }
+
+-.chat-ui-input.chat-ui-input-expanded {
++.chat-ui-input-modal-panel > .chat-ui-input.chat-ui-input-expanded {
+   display: block;
+   width: 100%;
+-  height: 100% !important;
+-  min-height: 100% !important;
+-  max-height: none !important;
++  height: 100%;
++  min-height: 100%;
++  max-height: none;
+   box-sizing: border-box;
+   padding-bottom: 56px;
+   caret-color: var(--text-normal);
+@@ -3753,8 +3768,10 @@ button.chat-ui-fork-btn {
+    =============================================== */
+
+ .chat-ui-edit-confirm-modal {
+-  width: min(1100px, calc(100vw - 32px));
+-  height: min(700px, calc(100vh - 32px));
++  top: var(--edit-confirm-top, auto);
++  left: var(--edit-confirm-left, auto);
++  width: var(--edit-confirm-width, min(1100px, calc(100vw - 32px)));
++  height: var(--edit-confirm-height, min(700px, calc(100vh - 32px)));
+   max-width: calc(100vw - 32px);
+   max-height: calc(100vh - 32px);
+ }
+@@ -3828,18 +3845,18 @@ button.chat-ui-fork-btn {
+   height: 16px;
+ }
+
+-.chat-ui-edit-confirm-modal.is-fullscreen {
+-  position: fixed !important;
+-  top: 8px !important;
+-  left: 8px !important;
+-  width: calc(100vw - 16px) !important;
+-  height: calc(100vh - 16px) !important;
+-  min-width: 0 !important;
+-  min-height: 0 !important;
+-  max-width: none !important;
+-  max-height: none !important;
+-  margin: 0 !important;
+-  transform: none !important;
++.modal.chat-ui-edit-confirm-modal.is-fullscreen {
++  position: fixed;
++  top: 8px;
++  left: 8px;
++  width: calc(100vw - 16px);
++  height: calc(100vh - 16px);
++  min-width: 0;
++  min-height: 0;
++  max-width: none;
++  max-height: none;
++  margin: 0;
++  transform: none;
+ }
+
+ .chat-ui-edit-confirm-modal.is-fullscreen .chat-ui-resize-handle {

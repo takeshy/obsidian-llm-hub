@@ -25,6 +25,7 @@ export function displayApiProviderSettings(containerEl: HTMLElement, ctx: Settin
     const modelInfo = provider.enabledModels.length > 0 ? ` (${provider.enabledModels.join(", ")})` : "";
     const isKnown = !!KNOWN_PROVIDER_DEFAULTS[provider.type];
     const providerSetting = new Setting(containerEl)
+      .setClass("llm-hub-toggle-with-actions")
       .setName(`${provider.name}${modelInfo}`)
       .setDesc(isKnown ? "" : provider.baseUrl);
 

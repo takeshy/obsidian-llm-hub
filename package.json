@@ -1,6 +1,6 @@
 {
   "name": "obsidian-llm-hub",
-  "version": "0.45.1",
+  "version": "0.45.2",
   "description": "AI-powered assistant using Google Gemini with File Search RAG capabilities",
   "main": "main.js",
   "scripts": {
@@ -53,7 +53,7 @@
     "diff": "^8.0.2",
     "fflate": "^0.8.3",
     "lucide-react": "^0.503.0",
-    "obsidian-llm-hub-common": "file:vendor/obsidian-llm-hub-common-0.2.15-decision.2.tgz",
+    "obsidian-llm-hub-common": "file:vendor/obsidian-llm-hub-common-0.2.15-decision.3.tgz",
     "openai": "^6.32.0",
     "pdf-lib": "^1.17.1",
     "react": "^18.3.1",
@@ -65,6 +65,8 @@
     "node-pty": "^1.0.0"
   },
   "overrides": {
+    "eslint-plugin-json-schema-validator": "5.5.1",
+    "minimatch@>=9 <11": "^11.0.10",
     "moment": "2.31.0"
   }
 }

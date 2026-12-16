@@ -23,6 +23,7 @@ export function displayLocalLlmSettings(containerEl: HTMLElement, ctx: SettingsC
       : `Local LLM (${config.framework})`;
     const modelInfo = enabled.length > 0 ? ` (${enabled.join(", ")})` : "";
     const row = new Setting(containerEl)
+      .setClass("llm-hub-toggle-with-actions")
       .setName(`${baseLabel}${modelInfo}`)
       .setDesc(config.baseUrl);
 

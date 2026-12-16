@@ -69,7 +69,7 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   display: none;
 }
 
-.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input {
+.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input:not(.llm-hub-input-expanded) {
   max-height: min(200px, calc(var(--llm-hub-chat-height) * 0.35));
 }
 
@@ -80,8 +80,12 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 
 /* The expanded composer fills the visible chat panel. Keep its controls
    in a separate row so the caret can reach the last line unobstructed. */
-.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) {
+.is-mobile .is-composer-expanded > .llm-hub-input-area {
   position: static;
+}
+
+.is-mobile .is-composer-expanded .llm-hub-input-buttons {
+  display: none;
 }
 
 .is-mobile .llm-hub-input-modal {
@@ -101,9 +105,9 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   box-shadow: none;
 }
 
-.is-mobile .llm-hub-input-modal-panel .llm-hub-input-expanded {
+.is-mobile .llm-hub-input-modal-panel > .llm-hub-input.llm-hub-input-expanded {
   flex: 1 1 0;
-  min-height: 0 !important;
+  min-height: 0;
   padding: 12px;
 }
 
@@ -115,18 +119,14 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   box-shadow: none;
 }
 
-.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) .llm-hub-autocomplete {
+.is-mobile .is-composer-expanded .llm-hub-autocomplete {
   bottom: 60px;
   max-height: min(200px, 40%);
   z-index: calc(var(--layer-modal, 1000) + 1);
 }
 
 /* Mobile: hide input container when decrypt form password input is focused */
-.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-input-container {
-  display: none;
-}
-
-.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-messages {
+.is-mobile .llm-hub-chat.decrypt-focused :is(.llm-hub-text-composer, .llm-hub-messages) {
   display: none;
 }
 
@@ -726,12 +726,12 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 
 /* The outer custom Setting also matches Obsidian's full-width control rule.
    Keep simple toggles compact and give a provider's actions their own line. */
-.is-phone .modal .llm-hub-settings-render-root .setting-item.mod-toggle > .setting-item-control:has(> .checkbox-container:only-child) {
+.is-phone .modal .llm-hub-settings-render-root .setting-item.mod-toggle:not(.llm-hub-toggle-with-actions) > .setting-item-control {
   flex: none;
   width: auto;
 }
 
-.is-phone .llm-hub-settings-render-root .setting-item.mod-toggle:has(.llm-hub-cli-row-status) {
+.is-phone .llm-hub-settings-render-root .setting-item.llm-hub-toggle-with-actions {
   flex-direction: column;
   align-items: stretch;
 }
@@ -759,13 +759,15 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 /* Mobile: give the textarea the full row; buttons move to a second row
    (attach/vault-tool left, send/collapse right) so typing space isn't
    squeezed between two 44px button columns. */
-.is-mobile .llm-hub-input-area {
+.is-mobile .llm-hub-composer-panel:not(.llm-hub-input-modal-panel) {
   flex-wrap: wrap;
 }
 
 .is-mobile .llm-hub-input-buttons {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
   flex-direction: row;
-  align-self: center;
   gap: 6px;
 }
 
@@ -779,7 +781,14 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 .is-mobile .llm-hub-send-buttons {
   flex-direction: row;
   align-self: center;
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+
+/* Reserve the two 44px accessory buttons and their gaps on narrow phones. */
+.is-mobile .llm-hub-composer-panel:not(.llm-hub-input-modal-panel) > .llm-hub-send-buttons {
+  max-width: calc(100% - 98px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .is-mobile .llm-hub-model-selector {
@@ -1043,7 +1052,7 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 }
 
 /* Live voice conversation */
-.llm-hub-text-composer { display: contents; }
+.llm-hub-text-composer { min-width: 0; }
 .llm-hub-text-composer[hidden] { display: none; }
 .llm-hub-live-controls { flex: 0 0 auto; padding: 12px; border-top: 1px solid var(--background-modifier-border); max-height: 45vh; overflow-y: auto; }
 .llm-hub-live-controls-with-search { display: flex; flex-direction: column; box-sizing: border-box; overflow-y: visible; }

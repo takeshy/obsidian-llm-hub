@@ -1,5 +1,9 @@
 # Shared library package
 
+Version 0.2.15-decision.3 builds on 0.2.15-decision.2. The composer uses flex layout, the sidebar constrains Obsidian's stored width, and the edit dialog stores drag and resize geometry in CSS variables so fullscreen can override it. The archive integrity is `sha512-cMqIzYrey/RHuysS6vA3slukyGIe7hCl/1KyANoteVxXNXgGXICIWIC1Q01BY8D1MKdFWoOkHzjHLZ3PCxJk7w==`.
+
+To reproduce the archive, extract `obsidian-llm-hub-common-0.2.15-decision.2.tgz`, run `git apply -p1 /path/to/vendor/obsidian-styles.patch` inside the extracted `package` directory, then run `npm pack --ignore-scripts`.
+
 Version 0.2.15-decision.2 is a local build of 0.2.15. It exports the Gemini Decision 2 model ID for RAG, workflow specifications and decision requests. The decision node editor upgrades saved Decision 1 selections on the same account. The archive integrity is `sha512-UQyHv6h5Wq6q530dA58aI3HrYaeFAY5k4H3KQNRIHwWKtbYM1uplFRF10Tk1Fb+YzZrpbLXPvvEjKj6YElzzTA==`.
 
 To reproduce the archive, extract `obsidian-llm-hub-common-0.2.15.tgz`, run `git apply -p1 /path/to/vendor/decision-2.patch` inside the extracted `package` directory, then run `npm pack --ignore-scripts`.

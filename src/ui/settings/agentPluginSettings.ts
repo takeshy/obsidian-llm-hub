@@ -42,6 +42,7 @@ export function displayAgentPluginSettings(containerEl: HTMLElement, ctx: Settin
 
   for (const item of plugin.settings.agentPlugins ?? []) {
     const setting = new Setting(containerEl).setName(item.name).setDesc(`${item.version} · ${item.repo}@${item.commitSha.slice(0, 7)} · Skills: ${item.skillNames.join(", ") || "none"}`);
+    setting.setClass("llm-hub-toggle-with-actions");
     setting.addToggle(toggle => toggle.setValue(item.enabled).setTooltip(item.enabled ? "Disable" : "Enable").onChange(value => { void (async () => {
       item.enabled = value;
       await plugin.app.vault.adapter.write(`.llm-hub/agent-plugins/${item.name}/install.json`, JSON.stringify(item, null, 2));

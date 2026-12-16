@@ -425,6 +425,11 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const [cliConfig, setCliConfig] = useState(plugin.settings.cliConfig || DEFAULT_CLI_CONFIG);
 	const [decryptingChatId, setDecryptingChatId] = useState<string | null>(null);
 	const [decryptPassword, setDecryptPassword] = useState("");
+	const [decryptFocused, setDecryptFocused] = useState(false);
+	// Closing history can unmount the focused field without firing blur.
+	const decryptInputRef = useCallback((input: HTMLInputElement | null) => {
+		if (!input) setDecryptFocused(false);
+	}, []);
 	// Pending feedback for edit rejection (to be sent after state update)
 	const [pendingEditFeedback, setPendingEditFeedback] = useState<{ filePath: string; request: string } | null>(null);
 	const [reasoningEffortByModel, setReasoningEffortByModel] = useState<Record<string, ReasoningEffort>>(
@@ -3525,7 +3530,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	return (
-		<ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible"]}>
+		<ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible", decryptFocused && "decrypt-focused"]}>
 			<ChatHeader classPrefix="llm-hub">
 					<SidebarWidthButton
 						classPrefix="llm-hub"
@@ -3560,7 +3565,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
         renderExtra={history => (decryptingChatId === history.id && (
 								<div className="llm-hub-decrypt-form">
 									<input
+										ref={decryptInputRef}
 										type="password"
+										onFocus={() => setDecryptFocused(true)}
+										onBlur={() => setDecryptFocused(false)}
 										placeholder={t("chat.decryptPassword.placeholder")}
 										value={decryptPassword}
 										onChange={(e) => setDecryptPassword(e.target.value)}

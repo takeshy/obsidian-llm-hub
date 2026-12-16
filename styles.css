@@ -69,7 +69,7 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   display: none;
 }
 
-.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input {
+.is-mobile .llm-hub-chat.keyboard-visible .llm-hub-input:not(.llm-hub-input-expanded) {
   max-height: min(200px, calc(var(--llm-hub-chat-height) * 0.35));
 }
 
@@ -80,8 +80,12 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 
 /* The expanded composer fills the visible chat panel. Keep its controls
    in a separate row so the caret can reach the last line unobstructed. */
-.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) {
+.is-mobile .is-composer-expanded > .llm-hub-input-area {
   position: static;
+}
+
+.is-mobile .is-composer-expanded .llm-hub-input-buttons {
+  display: none;
 }
 
 .is-mobile .llm-hub-input-modal {
@@ -101,9 +105,9 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   box-shadow: none;
 }
 
-.is-mobile .llm-hub-input-modal-panel .llm-hub-input-expanded {
+.is-mobile .llm-hub-input-modal-panel > .llm-hub-input.llm-hub-input-expanded {
   flex: 1 1 0;
-  min-height: 0 !important;
+  min-height: 0;
   padding: 12px;
 }
 
@@ -115,18 +119,14 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
   box-shadow: none;
 }
 
-.is-mobile .llm-hub-input-area:has(.llm-hub-input-modal) .llm-hub-autocomplete {
+.is-mobile .is-composer-expanded .llm-hub-autocomplete {
   bottom: 60px;
   max-height: min(200px, 40%);
   z-index: calc(var(--layer-modal, 1000) + 1);
 }
 
 /* Mobile: hide input container when decrypt form password input is focused */
-.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-input-container {
-  display: none;
-}
-
-.is-mobile .llm-hub-chat:has(.llm-hub-decrypt-form input:focus) .llm-hub-messages {
+.is-mobile .llm-hub-chat.decrypt-focused :is(.llm-hub-text-composer, .llm-hub-messages) {
   display: none;
 }
 
@@ -726,12 +726,12 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 
 /* The outer custom Setting also matches Obsidian's full-width control rule.
    Keep simple toggles compact and give a provider's actions their own line. */
-.is-phone .modal .llm-hub-settings-render-root .setting-item.mod-toggle > .setting-item-control:has(> .checkbox-container:only-child) {
+.is-phone .modal .llm-hub-settings-render-root .setting-item.mod-toggle:not(.llm-hub-toggle-with-actions) > .setting-item-control {
   flex: none;
   width: auto;
 }
 
-.is-phone .llm-hub-settings-render-root .setting-item.mod-toggle:has(.llm-hub-cli-row-status) {
+.is-phone .llm-hub-settings-render-root .setting-item.llm-hub-toggle-with-actions {
   flex-direction: column;
   align-items: stretch;
 }
@@ -759,13 +759,15 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 /* Mobile: give the textarea the full row; buttons move to a second row
    (attach/vault-tool left, send/collapse right) so typing space isn't
    squeezed between two 44px button columns. */
-.is-mobile .llm-hub-input-area {
+.is-mobile .llm-hub-composer-panel:not(.llm-hub-input-modal-panel) {
   flex-wrap: wrap;
 }
 
 .is-mobile .llm-hub-input-buttons {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
   flex-direction: row;
-  align-self: center;
   gap: 6px;
 }
 
@@ -779,7 +781,14 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 .is-mobile .llm-hub-send-buttons {
   flex-direction: row;
   align-self: center;
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+
+/* Reserve the two 44px accessory buttons and their gaps on narrow phones. */
+.is-mobile .llm-hub-composer-panel:not(.llm-hub-input-modal-panel) > .llm-hub-send-buttons {
+  max-width: calc(100% - 98px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .is-mobile .llm-hub-model-selector {
@@ -1043,7 +1052,7 @@ body.llm-hub-hide-workspace-folder .nav-folder > .nav-folder-title[data-path="LL
 }
 
 /* Live voice conversation */
-.llm-hub-text-composer { display: contents; }
+.llm-hub-text-composer { min-width: 0; }
 .llm-hub-text-composer[hidden] { display: none; }
 .llm-hub-live-controls { flex: 0 0 auto; padding: 12px; border-top: 1px solid var(--background-modifier-border); max-height: 45vh; overflow-y: auto; }
 .llm-hub-live-controls-with-search { display: flex; flex-direction: column; box-sizing: border-box; overflow-y: visible; }
@@ -3708,7 +3717,9 @@ body .llm-hub-hidden.llm-hub-hidden {
 
 .workspace-split.mod-left-split.llm-hub-wide-sidebar,
 .workspace-split.mod-right-split.llm-hub-wide-sidebar {
-  width: min(50vw, 800px) !important;
+  /* Constrain the split without overwriting Obsidian's inline width. */
+  min-width: min(50vw, 800px);
+  max-width: min(50vw, 800px);
 }
 
 .is-mobile .llm-hub-sidebar-width-btn {
@@ -4813,6 +4824,7 @@ button.llm-hub-fork-btn {
 }
 
 .llm-hub-input {
+  height: var(--llm-hub-input-height, auto);
   flex: 1;
   resize: none;
   border: 1px solid var(--background-modifier-border);
@@ -4906,8 +4918,20 @@ button.llm-hub-fork-btn {
 .llm-hub-expand-input-btn,
 .llm-hub-shrink-input-btn { color: var(--text-muted); }
 
-.llm-hub-composer,
-.llm-hub-composer-panel { display: contents; }
+.llm-hub-composer {
+  flex: 1;
+  min-width: 0;
+}
+
+.llm-hub-composer-panel {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.llm-hub-composer-panel > .llm-hub-input {
+  min-width: 0;
+}
 
 .llm-hub-input-modal {
   position: fixed;
@@ -4932,12 +4956,12 @@ button.llm-hub-fork-btn {
   box-shadow: var(--shadow-l);
 }
 
-.llm-hub-input.llm-hub-input-expanded {
+.llm-hub-input-modal-panel > .llm-hub-input.llm-hub-input-expanded {
   display: block;
   width: 100%;
-  height: 100% !important;
-  min-height: 100% !important;
-  max-height: none !important;
+  height: 100%;
+  min-height: 100%;
+  max-height: none;
   box-sizing: border-box;
   padding-bottom: 56px;
   caret-color: var(--text-normal);
@@ -7407,8 +7431,10 @@ button.llm-hub-fork-btn {
    =============================================== */
 
 .llm-hub-edit-confirm-modal {
-  width: min(1100px, calc(100vw - 32px));
-  height: min(700px, calc(100vh - 32px));
+  top: var(--edit-confirm-top, auto);
+  left: var(--edit-confirm-left, auto);
+  width: var(--edit-confirm-width, min(1100px, calc(100vw - 32px)));
+  height: var(--edit-confirm-height, min(700px, calc(100vh - 32px)));
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
 }
@@ -7482,18 +7508,18 @@ button.llm-hub-fork-btn {
   height: 16px;
 }
 
-.llm-hub-edit-confirm-modal.is-fullscreen {
-  position: fixed !important;
-  top: 8px !important;
-  left: 8px !important;
-  width: calc(100vw - 16px) !important;
-  height: calc(100vh - 16px) !important;
-  min-width: 0 !important;
-  min-height: 0 !important;
-  max-width: none !important;
-  max-height: none !important;
-  margin: 0 !important;
-  transform: none !important;
+.modal.llm-hub-edit-confirm-modal.is-fullscreen {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  width: calc(100vw - 16px);
+  height: calc(100vh - 16px);
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  transform: none;
 }
 
 .llm-hub-edit-confirm-modal.is-fullscreen .llm-hub-resize-handle {

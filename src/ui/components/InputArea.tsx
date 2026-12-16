@@ -185,6 +185,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   const [input, setInput] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const hideOptions = editingOnMobile || (Platform.isMobile && isLoading);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
   const [autocompleteIndex, setAutocompleteIndex] = useState(0);
@@ -269,20 +270,21 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     addAttachments: (attachments: Attachment[]) => setPendingAttachments(prev => [...prev, ...attachments]),
   }));
 
-  // The expanded editor has its own height. Restore inline sizing on shrink.
+  // Only measure the inline editor. The dialog fills the visible chat panel.
   const sizeInput = () => {
     const textarea = textareaRef.current;
     if (!textarea || textarea.closest('[role="dialog"]')) return;
-    textarea.setCssProps({ height: "auto" });
+    textarea.setCssProps({ "--llm-hub-input-height": "auto" });
     const height = `${Math.min(textarea.scrollHeight, 200)}px`;
-    textarea.setCssProps({ height });
+    textarea.setCssProps({ "--llm-hub-input-height": height });
   };
-  useLayoutEffect(sizeInput, [input, isCollapsed, isLoading]);
+  useLayoutEffect(sizeInput, [input, isCollapsed, isExpanded, isLoading]);
 
   useEffect(() => {
     if (!Platform.isMobile || !isLoading) return;
     textareaRef.current?.blur();
     setIsCollapsed(false);
+    setIsExpanded(false);
     setShowAutocomplete(false);
     setShowMentionAutocomplete(false);
     setShowVaultToolMenu(false);
@@ -674,7 +676,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
 
   const writesAvailable = !vaultToolModeOnlyNone && !isImageGenerationModel(model) && (vaultToolMode === "all" || vaultToolMode === "noSearch");
   return (
-    <SharedInputArea classPrefix="llm-hub" modifiers={[isCollapsed && "collapsed"]} collapsed={isCollapsed}
+    <SharedInputArea classPrefix="llm-hub" modifiers={[isCollapsed && "collapsed", isExpanded && "is-composer-expanded"]} collapsed={isCollapsed}
       beforeInput={<>
       <ChipRow classPrefix="llm-hub">
         {writesAvailable && chatWriteApproval.enabled && <WriteApprovalChip classPrefix="llm-hub" target={chatWriteApproval.target} />}
@@ -813,8 +815,8 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
             label: t("input.expand"),
             closeLabel: t("input.collapse"),
             onToggle: expanded => {
+              setIsExpanded(expanded);
               if (expanded) textareaRef.current?.focus({ preventScroll: true });
-              else window.requestAnimationFrame(sizeInput);
             },
           } : undefined}
           collapse={Platform.isMobile && !isLoading ? { collapsed: isCollapsed, onToggle: () => setIsCollapsed(!isCollapsed), label: isCollapsed ? t("input.expand") : t("input.collapse") } : undefined}
