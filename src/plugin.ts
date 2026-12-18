@@ -46,6 +46,7 @@ import {
   normalizeDeprecatedGeminiModelName,
   normalizeDeprecatedModelIdentifier,
 } from "src/types";
+import { resolveEmbeddingConnection } from "src/core/embeddingConnection";
 import { initGeminiClient, resetGeminiClient, getGeminiClient } from "src/core/gemini";
 import { initLangfuse, resetLangfuse } from "src/tracing/langfuse";
 import { WorkflowSelectorModal } from "src/ui/components/workflow/WorkflowSelectorModal";
@@ -1441,18 +1442,20 @@ export class LlmHubPlugin extends Plugin {
       return null;
     }
 
-    const embeddingApiKey = ragSetting.embeddingApiKey || getGeminiApiKey(this.settings);
-    if (!ragSetting.embeddingBaseUrl && !embeddingApiKey) {
+    const { baseUrl: embeddingBaseUrl, apiKey: embeddingApiKey } = resolveEmbeddingConnection(
+      ragSetting, getGeminiApiKey(this.settings),
+    );
+    if (!embeddingBaseUrl && !embeddingApiKey) {
       new Notice("API key is required for embedding (set Google API key or custom embedding API key)");
       return null;
     }
 
     try {
-      const effectiveModel = ragSetting.embeddingModel || (ragSetting.embeddingBaseUrl ? "" : DEFAULT_GEMINI_EMBEDDING_MODEL);
+      const effectiveModel = ragSetting.embeddingModel || (embeddingBaseUrl ? "" : DEFAULT_GEMINI_EMBEDDING_MODEL);
       // Auto-enable multimodal indexing:
       // - Gemini native embedding models: full multimodal (PDF binary, images, audio, video)
       // - Non-Gemini (custom base URL): PDF only via text extraction
-      const indexMultimodal = !ragSetting.embeddingBaseUrl
+      const indexMultimodal = !embeddingBaseUrl
         ? isGeminiMultimodalEmbeddingModel(effectiveModel)
         : true;
       const failedFiles = new Set<string>();
@@ -1469,7 +1472,7 @@ export class LlmHubPlugin extends Plugin {
           excludePatterns: ragSetting.excludePatterns,
         },
         onProgress,
-        ragSetting.embeddingBaseUrl || undefined,
+        embeddingBaseUrl,
         indexMultimodal,
         this.settings.proxyUrl,
         this.settings.proxyBypass,
@@ -1490,7 +1493,7 @@ export class LlmHubPlugin extends Plugin {
             excludePatterns: ragSetting.excludePatterns,
           },
           onProgress,
-          ragSetting.embeddingBaseUrl || undefined,
+          embeddingBaseUrl,
           indexMultimodal,
           this.settings.proxyUrl,
           this.settings.proxyBypass,

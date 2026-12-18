@@ -59,6 +59,15 @@ describe("hybrid local RAG retrieval", () => {
     return searchLocalRagResults("test", "PRJ-123", setting, "key");
   }
 
+  it.each([
+    ["http://embedding", "", ""],
+    ["http://embedding", "server-key", "server-key"],
+    ["https://generativelanguage.googleapis.com/v1beta/openai", "", "key"],
+  ])("uses the scoped embedding credential for searches on %s with key '%s'", async (embeddingBaseUrl, embeddingApiKey, expected) => {
+    await search(fixture(), { embeddingBaseUrl, embeddingApiKey });
+    expect(mocks.compatible.mock.calls[0][1]).toBe(expected);
+  });
+
   it("loads one mobile index on demand, supports BM25, and never reads external files", async () => {
     const f = fixture();
     const store = initLocalRagStore();

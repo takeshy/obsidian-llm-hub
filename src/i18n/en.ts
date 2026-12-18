@@ -339,7 +339,7 @@ export const en = {
   "settings.localEmbeddingBaseUrl.desc": "Custom embedding API base URL (leave empty for Gemini default). Use for Ollama, OpenAI, or other OpenAI-compatible embedding servers.",
   "settings.localEmbeddingBaseUrl.placeholder": "e.g. http://localhost:11434",
   "settings.localEmbeddingApiKey": "Embedding API key",
-  "settings.localEmbeddingApiKey.desc": "API key for embedding server (optional)",
+  "settings.localEmbeddingApiKey.desc": "If blank, only the official Gemini API receives the Gemini key. Enter a dedicated key if another server requires authentication.",
   "settings.localEmbeddingApiKey.placeholder": "Enter embedding API key",
   "settings.searchFileExtensions": "Search file extensions",
   "settings.searchFileExtensions.desc": "Comma-separated file extensions to include in search results (empty = all). E.g., md, pdf",

@@ -138,7 +138,7 @@ Each selected RAG setting can configure:
 
 - RAG mode - internal (index built from the vault), combined (merges other internal settings with the same embedding configuration), or external (points at a pre-built index directory).
 - Embedding base URL - OpenAI-compatible or Ollama embedding endpoint; empty uses Gemini-native embeddings.
-- Embedding API key - empty falls back to the Gemini provider API key.
+- If the embedding API key is blank, only the Gemini API at `https://generativelanguage.googleapis.com` receives the Gemini provider key. For other servers, enter a dedicated key if authentication is required.
 - Embedding model - empty uses the Gemini default embedding model.
 - Chunk size - default 500 characters; chunk overlap - default 100.
 - PDF chunk pages - pages per PDF chunk. Default 6.

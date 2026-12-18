@@ -1,3 +1,4 @@
+import { resolveEmbeddingConnection } from "./embeddingConnection";
 import { getRagDecisionConfig, type RagDecisionSettings } from "./ragDecision";
 import { ChunkBm25Index, collectHybridCandidates, normalizeHybridSearchOptions, type HybridSearchOptions, type RagRetrievalSource } from "obsidian-llm-hub-common/core";
 import { type App, Platform, TFile, htmlToMarkdown } from "obsidian";
@@ -1020,8 +1021,8 @@ export async function searchLocalRagResults(
   searchUntilFound = ragSetting.searchUntilFound ?? false,
 ): Promise<LocalRagSearchResult[]> {
   const store = getLocalRagStore();
-  const apiKey = ragSetting.embeddingApiKey || fallbackApiKey;
-  if (!store || (!apiKey && !ragSetting.embeddingBaseUrl)) return [];
+  const { baseUrl, apiKey } = resolveEmbeddingConnection(ragSetting, fallbackApiKey);
+  if (!store || (!apiKey && !baseUrl)) return [];
   const resultLimit = topK ?? ragSetting.topK;
   if (!Number.isFinite(resultLimit) || resultLimit < 1) return [];
   const limit = Math.floor(resultLimit);
@@ -1034,9 +1035,9 @@ export async function searchLocalRagResults(
   // candidates once so refilling does not embed the same query again.
   const candidates = await store.search(
     settingName, query, apiKey,
-    ragSetting.embeddingModel || (ragSetting.embeddingBaseUrl ? "" : DEFAULT_GEMINI_EMBEDDING_MODEL),
+    ragSetting.embeddingModel || (baseUrl ? "" : DEFAULT_GEMINI_EMBEDDING_MODEL),
     repeat ? Infinity : jevConfig ? Math.max(limit, candidateK) : limit,
-    ragSetting.embeddingBaseUrl || undefined,
+    baseUrl,
     ragSetting.scoreThreshold ?? DEFAULT_RAG_SETTING.scoreThreshold,
     ragSetting.searchFileExtensions,
     proxyUrl, proxyBypass, ragSetting,

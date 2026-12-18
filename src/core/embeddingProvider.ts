@@ -1,4 +1,5 @@
 import { requestUrl } from "obsidian";
+import { GEMINI_EMBEDDING_ORIGIN, resolveEmbeddingConnection, type EmbeddingSettings } from "./embeddingConnection";
 import { GoogleGenAI, type Part } from "@google/genai";
 import type { RagContentType } from "./localRagStorage";
 import { createProxyFetch } from "./proxyFetch";
@@ -11,8 +12,8 @@ import {
   parseOpenAiModels,
 } from "obsidian-llm-hub-common/core";
 
-const EMBEDDING_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/embeddings";
-const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/openai/models";
+const EMBEDDING_API_URL = `${GEMINI_EMBEDDING_ORIGIN}/v1beta/openai/embeddings`;
+const GEMINI_MODELS_URL = `${GEMINI_EMBEDDING_ORIGIN}/v1beta/openai/models`;
 const BATCH_SIZE = 32;
 
 /** Supported multimodal extensions for embedding */
@@ -81,11 +82,12 @@ async function proxyAwareGet(url: string, headers: Record<string, string>, proxy
  * configured, and otherwise whatever that server offers.
  */
 export async function fetchEmbeddingModels(
-  apiKey: string,
-  baseUrl?: string,
+  setting: EmbeddingSettings,
+  geminiApiKey: string,
   proxyUrl?: string,
   proxyBypass?: string,
 ): Promise<string[]> {
+  const { baseUrl, apiKey } = resolveEmbeddingConnection(setting, geminiApiKey);
   const get = (url: string, headers: Record<string, string>) =>
     proxyAwareGet(url, headers, proxyUrl, proxyBypass).then(response => response.json);
 

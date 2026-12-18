@@ -1001,7 +1001,7 @@ Vault のコンテンツを LLM の会話に注入するローカルベクトル
 | 設定 | 説明 | デフォルト |
 |------|------|-----------|
 | **Embedding Base URL** | カスタム Embedding サーバー URL（空 = Gemini API） | 空 |
-| **Embedding API Key** | カスタムサーバーの API キー（空 = Gemini キー） | 空 |
+| **Embedding API Key** | 空欄の場合、Gemini キーを使うのは `https://generativelanguage.googleapis.com` のみです。他のサーバーで認証が必要な場合は、専用キーを入力してください。 | 空 |
 | **Embedding Model** | Embedding 生成に使用するモデル名 | `gemini-embedding-2-preview` |
 | **Chunk Size** | チャンクあたりの文字数 | 500 |
 | **Chunk Overlap** | チャンク間のオーバーラップ | 100 |

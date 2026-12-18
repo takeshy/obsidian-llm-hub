@@ -1004,7 +1004,7 @@ Text indexing supports Markdown (`md`), HTML (`html`, `htm`), and plain text (`t
 | Setting | Description | Default |
 |---------|-------------|---------|
 | **Embedding Base URL** | Custom embedding server URL (empty = Gemini API) | empty |
-| **Embedding API Key** | API key for custom server (empty = Gemini key) | empty |
+| **Embedding API Key** | Leave empty to use the Gemini key only for `https://generativelanguage.googleapis.com`. Other servers receive no key unless you supply one here. | empty |
 | **Embedding Model** | Model name for embedding generation | `gemini-embedding-2-preview` |
 | **Chunk Size** | Characters per chunk | 500 |
 | **Chunk Overlap** | Overlap between chunks | 100 |

@@ -4,6 +4,7 @@ import { writeLiveNote } from "obsidian-llm-hub-common/vault";
 import { createWebSearchTransport } from "../externalWebSearch";
 import { createToolExecutor } from "src/vault/toolExecutor";
 import type { LlmHubSettings, Message, RagSetting } from "src/types";
+import { resolveEmbeddingConnection } from "../embeddingConnection";
 import { searchLocalRagResults } from "../localRagStore";
 import { liveToolDefinitions, type LiveFileAccess, type LiveToolCall } from "./live-tool-definitions";
 import { getLiveProviders, type LiveTranscript } from "./live-session";
@@ -12,14 +13,9 @@ export interface LiveRagSelection { name: string; setting: RagSetting }
 
 /** Embedding credentials belong to the index, independently of the voice provider. */
 export function getLiveRagApiKey(setting: RagSetting, settings: LlmHubSettings): string {
-  if (setting.embeddingApiKey.trim()) return setting.embeddingApiKey.trim();
-  if (setting.embeddingBaseUrl.trim()) {
-    try {
-      if (new URL(setting.embeddingBaseUrl).origin !== "https://generativelanguage.googleapis.com") return "";
-    } catch { return ""; }
-  }
   const gemini = getLiveProviders(settings.apiProviders).filter(provider => provider.type === "gemini");
-  return (gemini.find(provider => provider.enabled) ?? gemini[0])?.apiKey.trim() ?? "";
+  const geminiKey = (gemini.find(provider => provider.enabled) ?? gemini[0])?.apiKey ?? "";
+  return resolveEmbeddingConnection(setting, geminiKey).apiKey;
 }
 
 function ragErrorMessage(error: unknown, setting: RagSetting, settings: LlmHubSettings): string {

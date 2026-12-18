@@ -337,7 +337,7 @@ export const ja: Record<string, string> = {
   "settings.localEmbeddingBaseUrl.desc": "カスタム埋め込みAPIベースURL（Geminiデフォルトを使用する場合は空白のまま）。Ollama、OpenAI、またはその他のOpenAI互換埋め込みサーバーに使用します。",
   "settings.localEmbeddingBaseUrl.placeholder": "例：http://localhost:11434",
   "settings.localEmbeddingApiKey": "埋め込みAPIキー",
-  "settings.localEmbeddingApiKey.desc": "埋め込みサーバー用APIキー（オプション）",
+  "settings.localEmbeddingApiKey.desc": "空欄の場合、Geminiキーを使うのはGemini公式APIのみです。他のサーバーで認証が必要な場合は専用キーを入力してください。",
   "settings.localEmbeddingApiKey.placeholder": "埋め込みAPIキーを入力",
   "settings.searchFileExtensions": "検索対象ファイル拡張子",
   "settings.searchFileExtensions.desc": "検索結果に含めるファイル拡張子をカンマ区切りで指定（空 = 全て）。例：md, pdf",
