@@ -28,7 +28,7 @@ import type { CodexModelOption } from "src/core/cliProvider";
 import type { SkillMetadata } from "src/core/skillsLoader";
 import type { OkfBundle } from "src/core/okfLoader";
 import SkillSelector from "./SkillSelector";
-import OkfSelector from "./OkfSelector";
+import { KnowledgeSelector } from "obsidian-llm-hub-common/modals";
 import { t } from "src/i18n";
 import { isCaretOnFirstLine, isCaretOnLastLine } from "./chat/chatUtils";
 import { readMacClipboardImage } from "./chat/macClipboardImage";
@@ -935,8 +935,8 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
           app={app}
         />
       )}
-      {!isCollapsed && !hideOptions && okfBundles.length > 0 && (
-        <OkfSelector
+      {!isCollapsed && !hideOptions && (
+        <KnowledgeSelector classPrefix="llm-hub"
           bundles={okfBundles}
           activeBundleIds={activeOkfBundleIds}
           onToggleBundle={onToggleOkfBundle}

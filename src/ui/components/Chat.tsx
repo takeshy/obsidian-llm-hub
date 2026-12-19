@@ -1,3 +1,5 @@
+import { OntologyContext, useOntologyChat } from "obsidian-llm-hub-common/modals";
+import { standaloneOntologyPrompt } from "obsidian-llm-hub-common/skills";
 import type { TargetedMouseEvent } from "preact";
 import { availableMcpServers } from "src/core/platformCapabilities";
 import { getAvailableModels } from "src/core/availableModels";
@@ -450,6 +452,14 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const handleEnableSkill = useCallback((folderPath: string) => {
 		setActiveSkillPaths(prev => prev.includes(folderPath) ? prev : [...prev, folderPath]);
 	}, []);
+	const ontology = useOntologyChat(plugin, source => {
+		handleEnableSkill(builtinFolderPath("ontology"));
+		const input = inputAreaRef.current;
+		const text = [input?.getInputValue(), t("ontology.prompt"), source].filter(Boolean).join("\n\n");
+		input?.setInputValue(text);
+		input?.focus();
+	});
+	const { files: ontologyFiles, clear: clearOntologies } = ontology;
 	const editorFileSkill = useMemo(() => {
 		if (!editorFile) return null;
 		const skill = availableSkills.find(s => s.folderPath === editorFile.skill.skillPath);
@@ -1194,6 +1204,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		const fork = forkChatAt(messages, messageIndex);
 		if (!fork) return;
 		leaveCurrentChat();
+		clearOntologies();
 		const newChatId = generateChatId();
 		if (getChatSession().autoSaveDisabledByGrounding) restrictGroundingHistory(newChatId);
 		setCurrentChatId(newChatId);
@@ -1217,6 +1228,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const startNewChat = () => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearOntologies();
 
 		setMessages([]);
 		setCurrentChatId(null);
@@ -1235,6 +1247,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const decryptAndLoadChat = async (chatId: string, password: string) => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearOntologies();
 		try {
 			const parsed = await decryptChat(chatId, password);
 			if (liveCallRef.current) return;
@@ -1263,6 +1276,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const loadChat = (history: ChatHistory) => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearOntologies();
 		if (history.isEncrypted) {
 			// If password is cached, try to decrypt automatically
 			const cachedPassword = cryptoCache.getPassword();
@@ -1364,6 +1378,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			...await loadChatSkillContext(plugin.app, candidates.skills, selected.skills),
 			servers: [...selected.servers, ...dependencies],
 			useRag: hasTool(RAG_SEARCH_TOOL_NAME), useOkf: selected.okfBundleIds.length > 0, okfBundleIds: selected.okfBundleIds,
+			useOntology: toolSupport !== "none" && !imageGeneration && (ontologyFiles.length > 0 || selected.okfBundleIds.length > 0
+				|| paths.includes(builtinFolderPath("ontology")) || selected.skills.some(skill => skill.folderPath === builtinFolderPath("ontology"))),
 			routed: selected.routed, webSearch: selected.webSearch, canReadNotes: hasTool("read_note"),
 		};
 	};
@@ -1520,7 +1536,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						const skillWorkflowMap = collectSkillWorkflows(cliLoadedSkills);
 						const skillScriptMap = collectSkillScripts(cliLoadedSkills);
 						if (cliLoadedSkills.some(s => !s.instructions)) codexTools.push(readSkillTool);
-						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
+						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL);
+						if (capabilities.useOntology) codexTools.push(...ONTOLOGY_TOOLS);
 						if (skillWorkflowMap.size > 0) codexTools.push(buildSkillWorkflowTool(skillWorkflowMap));
 						if (skillScriptMap.size > 0) codexTools.push(skillScriptTool);
 						// RAG has its own toggle, so it is offered regardless of vaultToolMode.
@@ -1533,7 +1550,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						const codexToolExecutor = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
 							if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return ragSearchRunner.run(args);
 							if (name === READ_SKILL_TOOL_NAME) return executeReadSkillTool(plugin.app, cliLoadedSkills, args.skillName as string);
-							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
+							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args, ontologyFiles);
 							if (name === READ_OKF_DOCUMENT_TOOL_NAME) return executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, args.bundleId as string, args.path as string, args.startLine as number | undefined, args.endLine as number | undefined);
 							if (name === "run_skill_workflow" && skillWorkflowMap.size > 0) {
 								return runSkillWorkflow(
@@ -1574,6 +1591,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 
 					if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt, capabilities.okfBundleIds);
+					if (capabilities.useOntology) systemPrompt += standaloneOntologyPrompt(ontologyFiles);
 
 					// Local RAG: search and inject context into system prompt
 					if (AUTOMATIC_RAG_RETRIEVAL && capabilities.useRag && selectedRagSetting) {
@@ -1884,13 +1902,13 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				// "none" honors the user's per-chat opt-out.
 				const supportsTools = isLocalLlmToolsEnabled(llmConfig, llmConfig.model)
 					&& (vaultToolMode !== "none" || getEffectiveSkillPathsForSend(skillPath).length > 0
-						|| activeOkfBundleIds.length > 0 || mcpServers.some(server => server.enabled)
+						|| activeOkfBundleIds.length > 0 || ontologyFiles.length > 0 || mcpServers.some(server => server.enabled)
 						|| (plugin.settings.chatRoutingEnabled && getRagDecisionConfig(plugin.settings)
 							&& (availableSkills.length > 0 || okfBundles.length > 0 || mcpServers.length > 0)));
 				const capabilities = await prepareCapabilities(agent, userMessage, abortController.signal, skillPath, { toolSupport: supportsTools ? "full" : "none" });
 				if (!capabilities) return { message: null };
 				const wantsTools = supportsTools && (capabilities.tools.length > 0 || capabilities.servers.length > 0
-					|| capabilities.skills.length > 0 || capabilities.useRag || capabilities.useOkf);
+					|| capabilities.skills.length > 0 || capabilities.useRag || capabilities.useOkf || capabilities.useOntology);
 				const allMessages = messagesForModel(limitConversationHistory([...(agent?.messages ?? messages), userMessage], maxPreviousMessages));
 
 				// Build system prompt for local LLM. Tools-mode and marker-mode
@@ -1916,6 +1934,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				const llmLoadedSkills = capabilities.skills;
 
 				if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt, capabilities.okfBundleIds);
+				if (capabilities.useOntology) systemPrompt += standaloneOntologyPrompt(ontologyFiles);
 
 				// Local RAG: search and inject context into system prompt
 				let localRagSources: string[] = [];
@@ -1994,7 +2013,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				if (wantsTools && llmConfig.framework === "opencode") {
 					const openCodeTools = [...capabilities.tools];
 					if (ragSearchRunner) openCodeTools.push(RAG_SEARCH_TOOL);
-					if (capabilities.useOkf) openCodeTools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
+					if (capabilities.useOkf) openCodeTools.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOntology) openCodeTools.push(...ONTOLOGY_TOOLS);
 
 					const openCodeSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
 					const openCodeSkillScriptMap = collectSkillScripts(llmLoadedSkills);
@@ -2047,7 +2067,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						}
 						if (name === "execute_javascript") return handleExecuteJavascriptTool(args);
 						if (name === GET_WORKFLOW_SPEC_TOOL_NAME) return handleGetWorkflowSpec(args, plugin);
-						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
+						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args, ontologyFiles);
 						if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 							return executeReadOkfDocumentTool(
 								plugin.app,
@@ -2120,7 +2140,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							console.error("Failed to fetch MCP tools:", e);
 						}
 					}
-					if (capabilities.useOkf) toolsBundle.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
+					if (capabilities.useOkf) toolsBundle.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOntology) toolsBundle.push(...ONTOLOGY_TOOLS);
 
 					// Skill workflow / script tools
 					const llmSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
@@ -2160,7 +2181,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 							return handleGetWorkflowSpec(args, plugin);
 						}
-						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
+						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args, ontologyFiles);
 						if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 							return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 								typeof args.bundleId === "string" ? args.bundleId : "",
@@ -2489,6 +2510,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				}
 
 				if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt, capabilities.okfBundleIds);
+				if (capabilities.useOntology) systemPrompt += standaloneOntologyPrompt(ontologyFiles);
 
 				// Local RAG: search and inject context into system prompt
 				let localRagSources: string[] = [];
@@ -2566,7 +2588,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 				}
 
-				if (capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
+				if (capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
+				if (capabilities.useOntology) tools.push(...ONTOLOGY_TOOLS);
 
 				const apiLoadedSkills = capabilities.skills;
 				if (apiLoadedSkills.length > 0) {
@@ -2616,7 +2639,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 						return handleGetWorkflowSpec(args, plugin);
 					}
-					if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
+					if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args, ontologyFiles);
 					if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 						return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 							typeof args.bundleId === "string" ? args.bundleId : "",
@@ -2929,7 +2952,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						tools.push(skillScriptTool);
 					}
 
-					if (toolsEnabled && capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
+					if (toolsEnabled && capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
+					if (toolsEnabled && capabilities.useOntology) tools.push(...ONTOLOGY_TOOLS);
 
 					// Create context for tools (Obsidian tools only)
 					const obsidianToolExecutor = toolsEnabled
@@ -2996,7 +3020,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 								return handleGetWorkflowSpec(args, plugin);
 							}
-							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
+							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args, ontologyFiles);
 							if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 								return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 									typeof args.bundleId === "string" ? args.bundleId : "",
@@ -3052,6 +3076,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 
 					if (capabilities.useOkf) systemPrompt = await appendOkfSystemPrompt(systemPrompt, capabilities.okfBundleIds);
+					if (capabilities.useOntology) systemPrompt += standaloneOntologyPrompt(ontologyFiles);
 
 					// Local RAG: search and inject context into system prompt
 					let localRagSources: string[] = [];
@@ -3533,7 +3558,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	return (
-		<ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible", decryptFocused && "decrypt-focused"]}>
+		<OntologyContext.Provider value={ontology}><ChatLayout classPrefix="llm-hub" modifiers={[isKeyboardVisible && "keyboard-visible", decryptFocused && "decrypt-focused"]}>
 			<ChatHeader classPrefix="llm-hub">
 					<SidebarWidthButton
 						classPrefix="llm-hub"
@@ -3777,7 +3802,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				selectedRagSetting={liveCall.ragSetting} initialFileAccess={vaultToolMode === "all" || vaultToolMode === "readOnly"}
 				onStart={() => setLiveCall(previous => previous ? { ...previous, started: true } : null)}
 				onTranscript={updateLiveTranscript} onReveal={onRevealChat} onClose={closeLive} />}
-		</ChatLayout>
+		</ChatLayout></OntologyContext.Provider>
 	);
 });
 

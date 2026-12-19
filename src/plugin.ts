@@ -1,3 +1,4 @@
+import { registerOntologyCommands } from "obsidian-llm-hub-common/modals";
 /* global require -- The desktop branch loads the bundled stdio client on demand. */
 import { availableMcpServers } from "src/core/platformCapabilities";
 import { DEFAULT_WEB_SEARCH_SETTINGS } from "obsidian-llm-hub-common/core";
@@ -506,6 +507,14 @@ export class LlmHubPlugin extends Plugin {
       VIEW_TYPE_GEMINI_CHAT,
       (leaf) => new ChatView(leaf, this)
     );
+    registerOntologyCommands(this, async () => {
+      await this.activateChatView();
+      const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_GEMINI_CHAT)[0];
+      if (leaf) {
+        await this.app.workspace.revealLeaf(leaf);
+        if (leaf.view instanceof ChatView) leaf.view.setActiveTab("chat");
+      }
+    });
 
     // Register crypt view (for encrypted files)
     this.registerView(
