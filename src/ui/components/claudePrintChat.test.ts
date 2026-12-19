@@ -1,6 +1,6 @@
 import { Platform } from "obsidian";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "preact/compat";
+import { renderToStaticMarkup } from "preact-render-to-string";
 import { afterEach, expect, it, vi } from "vitest";
 import type { LlmHubPlugin } from "src/plugin";
 import { DEFAULT_SETTINGS } from "src/types";

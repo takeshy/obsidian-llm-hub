@@ -1,3 +1,5 @@
+import type { TargetedClipboardEvent, TargetedEvent, TargetedKeyboardEvent } from "preact";
+import { Eye } from "lucide-preact";
 import type { ChatWriteApproval } from "obsidian-llm-hub-common/core";
 import { chooseWriteApprovalTarget } from "obsidian-llm-hub-common/vault";
 import { formatComposerMention } from "obsidian-llm-hub-common/chat";
@@ -13,10 +15,9 @@ import { clampReadAloudRate, MAX_READ_ALOUD_RATE, MIN_READ_ALOUD_RATE } from "ob
 import { CollapsedInput } from "obsidian-llm-hub-common";
 import { InputArea as SharedInputArea } from "obsidian-llm-hub-common";
 import { Composer, Autocomplete, Attachments, VaultToolControl, WriteApprovalChip, ChipRow, ReadAloudChip, VoiceConversationChip, InputButtons, SearchSelector, ModelRow, ModelDropdown } from "obsidian-llm-hub-common";
-import { useState, useRef, useEffect, useLayoutEffect, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, ChangeEvent, forwardRef, useImperativeHandle } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, forwardRef, useImperativeHandle } from "preact/compat";
 
 
-import Eye from "lucide-react/dist/esm/icons/eye";
 
 import type { LlmHubPlugin } from "src/plugin";
 import { useChatSelection } from "./chat/useChatSelection";
@@ -401,9 +402,9 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     setPendingAttachments([]);
   };
 
-  const handleInputChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
-    const value = e.target.value;
-    const cursorPos = e.target.selectionStart;
+  const handleInputChange = (e: TargetedEvent<HTMLTextAreaElement>) => {
+    const value = (e.target as HTMLInputElement).value;
+    const cursorPos = (e.target as HTMLTextAreaElement).selectionStart;
     setInput(value);
     historyIndexRef.current = null;
 
@@ -510,7 +511,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     }, 0);
   };
 
-  const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
     if (Platform.isMacOS && e.isTrusted && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey
       && e.key.toLowerCase() === "v" && !isLoading && !isCompacting) {
       const image = readMacClipboardImage();
@@ -535,7 +536,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
         setAutocompleteIndex((prev) => Math.max(prev - 1, 0));
         return;
       }
-      if (e.key === "Enter" && !e.nativeEvent.isComposing && filteredCommands.length > 0) {
+      if (e.key === "Enter" && !e.isComposing && filteredCommands.length > 0) {
         e.preventDefault();
         selectCommand(filteredCommands[autocompleteIndex]);
         return;
@@ -571,7 +572,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
         }
         return;
       }
-      if (e.key === "Enter" && !e.nativeEvent.isComposing && filteredMentions.length > 0) {
+      if (e.key === "Enter" && !e.isComposing && filteredMentions.length > 0) {
         e.preventDefault();
         selectMention(filteredMentions[mentionIndex]);
         return;
@@ -613,7 +614,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
 
     // IME変換中はEnterで送信しない
     // モバイルではEnterで送信しない（Shift+Enterが難しいため）
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !Platform.isMobile) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !Platform.isMobile) {
       e.preventDefault();
       handleSubmit();
     }
@@ -628,8 +629,9 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     if (attachments.length) setPendingAttachments(prev => [...prev, ...attachments]);
   };
 
-  const handleImagePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+  const handleImagePaste = (event: TargetedClipboardEvent<HTMLTextAreaElement>) => {
     if (isLoading || isCompacting) return;
+    if (!event.clipboardData) return;
     const { files, items } = event.clipboardData;
     const clipboardFiles = files.length ? Array.from(files) : Array.from(items)
       .filter(item => item.kind === "file")
@@ -646,8 +648,8 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     void addFiles(images);
   };
 
-  const handleFileSelect = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+  const handleFileSelect = async (e: TargetedEvent<HTMLInputElement>) => {
+    const files = (e.target as HTMLInputElement).files;
     if (!files) return;
     await addFiles(Array.from(files));
 
@@ -903,7 +905,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
                   max={999}
                   value={ragTopK}
                   disabled={isLoading}
-                  onChange={event => onRagTopKChange(Math.max(1, Math.min(999, parseInt(event.target.value) || 1)))}
+                  onChange={event => onRagTopKChange(Math.max(1, Math.min(999, parseInt((event.target as HTMLInputElement).value) || 1)))}
                 />
               </label>
               {ragJevEnabled && (
@@ -912,7 +914,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
                     type="checkbox"
                     checked={ragSearchUntilFound}
                     disabled={isLoading}
-                    onChange={event => onRagSearchUntilFoundChange(event.target.checked)}
+                    onChange={event => onRagSearchUntilFoundChange((event.target as HTMLInputElement).checked)}
                   />
                   {t("search.searchUntilFound")}
                 </label>

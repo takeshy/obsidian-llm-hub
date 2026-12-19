@@ -1,5 +1,5 @@
 import { Platform } from "obsidian";
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useState, type RefObject } from "preact/compat";
 
 /** Fit the chat to the part of its own tab above the keyboard. Some WebViews
  * resize the pane, others only change the visual viewport (or both). */

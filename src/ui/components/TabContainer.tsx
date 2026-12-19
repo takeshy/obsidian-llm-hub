@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "preact/compat";
 import type { LlmHubPlugin } from "src/plugin";
 import type { TFile } from "obsidian";
 import type { Attachment } from "src/types";

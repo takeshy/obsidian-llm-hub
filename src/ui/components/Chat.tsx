@@ -1,10 +1,10 @@
+import type { TargetedMouseEvent } from "preact";
 import { availableMcpServers } from "src/core/platformCapabilities";
 import { getAvailableModels } from "src/core/availableModels";
 import { routeChatCapabilities, restrictChatToolCalls } from "src/core/chatRouting";
 import { getRagDecisionConfig } from "src/core/ragDecision";
 import { resolveChatFileMentions, messagesForModel, FILE_MENTION_TOOL_PROMPT, forkChatAt } from "obsidian-llm-hub-common/chat";
-import { Mic, Trash2 } from "lucide-react";
-import type { MouseEvent } from "react";
+import { Mic, Trash2, Plus, History, Lock } from "lucide-preact";
 import {
 	useChatHistories,
 	useChatStreamSessions,
@@ -25,12 +25,9 @@ import {
 	forwardRef,
 	useCallback,
 	useMemo,
-} from "react";
+} from "preact/compat";
 import { TFile, Notice, Platform } from "obsidian";
-import Plus from "lucide-react/dist/esm/icons/plus";
-import History from "lucide-react/dist/esm/icons/history";
 
-import Lock from "lucide-react/dist/esm/icons/lock";
 import { showChatSelectionPreview } from "obsidian-llm-hub-common/chat";
 import type { LlmHubPlugin } from "src/plugin";
 import {
@@ -1292,7 +1289,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	};
 
 	// Delete a chat from history
-	const deleteChat = async (chatId: string, e: MouseEvent) => {
+	const deleteChat = async (chatId: string, e: TargetedMouseEvent<HTMLElement>) => {
 		e.stopPropagation();
 		if (liveCallRef.current) return;
 
@@ -3571,7 +3568,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 										onBlur={() => setDecryptFocused(false)}
 										placeholder={t("chat.decryptPassword.placeholder")}
 										value={decryptPassword}
-										onChange={(e) => setDecryptPassword(e.target.value)}
+										onChange={(e) => setDecryptPassword((e.target as HTMLInputElement).value)}
 										onKeyDown={(e) => {
 											if (e.key === "Enter" && decryptPassword) {
 												void decryptAndLoadChat(history.id, decryptPassword);

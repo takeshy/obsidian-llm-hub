@@ -1,5 +1,5 @@
-import { createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createElement } from "preact/compat";
+import { createRoot } from "preact/compat/client";
 import { ItemView, WorkspaceLeaf, type IconName } from "obsidian";
 import type { LlmHubPlugin } from "src/plugin";
 import CliTerminalPanel from "src/ui/components/CliTerminalPanel";
@@ -8,7 +8,7 @@ export const CLI_TERMINAL_VIEW_TYPE = "llm-hub-cli-terminal-view";
 
 export class CliTerminalView extends ItemView {
   private plugin: LlmHubPlugin;
-  private reactRoot: Root | null = null;
+  private reactRoot: ReturnType<typeof createRoot> | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: LlmHubPlugin) {
     super(leaf);

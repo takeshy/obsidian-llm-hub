@@ -36,12 +36,11 @@
     "@eslint/json": "^0.14.0",
     "@types/diff": "^7.0.2",
     "@types/node": "^20.0.0",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
     "esbuild": "^0.28.1",
     "eslint-plugin-obsidianmd": "^0.4.2",
     "langfuse": "^3.38.6",
     "obsidian": "^1.13.1",
+    "preact-render-to-string": "^6.8.4",
     "tslib": "^2.4.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.49.0",
@@ -52,12 +51,11 @@
     "@google/genai": "^2.13.0",
     "diff": "^8.0.2",
     "fflate": "^0.8.3",
-    "lucide-react": "^0.503.0",
+    "lucide-preact": "^0.503.0",
     "obsidian-llm-hub-common": "file:vendor/obsidian-llm-hub-common-0.2.15-decision.3.tgz",
     "openai": "^6.32.0",
     "pdf-lib": "^1.17.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "preact": "^10.29.8"
   },
   "optionalDependencies": {
     "@xterm/addon-fit": "^0.10.0",

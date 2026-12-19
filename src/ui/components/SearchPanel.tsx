@@ -1,22 +1,9 @@
+import type { TargetedKeyboardEvent } from "preact";
+import { Search, MessageSquare, MessagesSquare, FileText, ChevronDown, Loader2, Settings2, CircleHelp, RefreshCw, Pencil, Plus, Undo2, X, Sparkles } from "lucide-preact";
 import { getAvailableModels } from "src/core/availableModels";
 import { getRagDecisionConfig } from "src/core/ragDecision";
 import { RagSearchModeBadge, RagSearchResultMeta } from "obsidian-llm-hub-common/chat";
-import { useState, useEffect, useRef, useCallback, useId } from "react";
-import type { KeyboardEvent } from "react";
-import Search from "lucide-react/dist/esm/icons/search";
-import MessageSquare from "lucide-react/dist/esm/icons/message-square";
-import MessagesSquare from "lucide-react/dist/esm/icons/messages-square";
-import FileText from "lucide-react/dist/esm/icons/file-text";
-import ChevronDown from "lucide-react/dist/esm/icons/chevron-down";
-import Loader2 from "lucide-react/dist/esm/icons/loader-2";
-import Settings2 from "lucide-react/dist/esm/icons/settings-2";
-import CircleHelp from "lucide-react/dist/esm/icons/circle-help";
-import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw";
-import Pencil from "lucide-react/dist/esm/icons/pencil";
-import Plus from "lucide-react/dist/esm/icons/plus";
-import Undo2 from "lucide-react/dist/esm/icons/undo-2";
-import X from "lucide-react/dist/esm/icons/x";
-import Sparkles from "lucide-react/dist/esm/icons/sparkles";
+import { useState, useEffect, useRef, useCallback, useId } from "preact/compat";
 import { Modal, Notice } from "obsidian";
 import { RagChunkEditModal } from "./RagChunkEditModal";
 import type { LlmHubPlugin } from "src/plugin";
@@ -727,7 +714,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
     });
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (!isSearching) void handleSearch();
@@ -763,7 +750,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
         <div className="llm-hub-search-rag-selector">
           <select
             value={selectedRagSetting}
-            onChange={e => handleRagSettingChange(e.target.value)}
+            onChange={e => handleRagSettingChange((e.target as HTMLInputElement).value)}
             className="llm-hub-model-select llm-hub-rag-select"
             disabled={isSearching || ragSyncing}
           >
@@ -798,7 +785,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                   role="switch"
                   checked={currentRagSetting.hybridSearch === true}
                   disabled={isSearching || ragSyncing || isSavingHybrid}
-                  onChange={e => { void handleHybridSearchChange(e.target.checked); }}
+                  onChange={e => { void handleHybridSearchChange((e.target as HTMLInputElement).checked); }}
                 />
                 {t("settings.hybridSearch")}
               </label>
@@ -810,7 +797,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                   role="switch"
                   checked={getJevRagMode(currentRagSetting) !== "off"}
                   disabled={isSearching || isSavingJev}
-                  onChange={e => { void handleJevChange(e.target.checked); }}
+                  onChange={e => { void handleJevChange((e.target as HTMLInputElement).checked); }}
                 />
                 {t("search.jevFilter")}
               </label>
@@ -825,7 +812,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                     max={2000}
                     step={50}
                     value={chunkSize}
-                    onChange={e => handleChunkSizeChange(Number(e.target.value))}
+                    onChange={e => handleChunkSizeChange(Number((e.target as HTMLInputElement).value))}
                   />
                 </div>
                 <div className="llm-hub-rag-config-row">
@@ -836,7 +823,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                     max={500}
                     step={10}
                     value={chunkOverlap}
-                    onChange={e => handleChunkOverlapChange(Number(e.target.value))}
+                    onChange={e => handleChunkOverlapChange(Number((e.target as HTMLInputElement).value))}
                   />
                 </div>
                 <div className="llm-hub-rag-config-row">
@@ -847,7 +834,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                     max={6}
                     step={1}
                     value={pdfChunkPages}
-                    onChange={e => handlePdfChunkPagesChange(Number(e.target.value))}
+                    onChange={e => handlePdfChunkPagesChange(Number((e.target as HTMLInputElement).value))}
                   />
                 </div>
                 <div className="llm-hub-rag-config-row">
@@ -857,7 +844,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                     className="llm-hub-rag-config-input"
                     placeholder={t("input.ragTargetFolders.placeholder")}
                     value={targetFolders}
-                    onChange={e => handleTargetFoldersChange(e.target.value)}
+                    onChange={e => handleTargetFoldersChange((e.target as HTMLInputElement).value)}
                   />
                 </div>
                 <div className="llm-hub-rag-config-row">
@@ -867,7 +854,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                     placeholder={t("input.ragExcludedPatterns.placeholder")}
                     value={excludePatterns}
                     rows={3}
-                    onChange={e => handleExcludePatternsChange(e.target.value)}
+                    onChange={e => handleExcludePatternsChange((e.target as HTMLInputElement).value)}
                   />
                 </div>
               </>
@@ -937,7 +924,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
               <select
                 className="llm-hub-rag-config-select"
                 value={refineModel}
-                onChange={e => setRefineModel(e.target.value as ModelType | "")}
+                onChange={e => setRefineModel((e.target as HTMLInputElement).value as ModelType | "")}
               >
                 <option value="">{t("search.refineModelNone")}</option>
                 {availableModels.map(m => (
@@ -976,7 +963,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
               max={999}
               value={topK}
               aria-describedby={jevActive ? topKJevNoteId : undefined}
-              onChange={e => setTopK(Math.max(1, Math.min(999, parseInt(e.target.value) || 10)))}
+              onChange={e => setTopK(Math.max(1, Math.min(999, parseInt((e.target as HTMLInputElement).value) || 10)))}
               className="llm-hub-search-param-input"
             />
           </label>
@@ -988,7 +975,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                 aria-describedby={topKJevNoteId}
                 disabled={isSearching}
                 onChange={e => {
-                  void plugin.updateRagSetting(selectedRagSetting, { searchUntilFound: e.target.checked })
+                  void plugin.updateRagSetting(selectedRagSetting, { searchUntilFound: (e.target as HTMLInputElement).checked })
                     .catch((error: unknown) => new Notice(t("common.error") + String(error)));
                 }}
               />
@@ -1003,7 +990,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
               max={1}
               step={0.05}
               value={scoreThreshold}
-              onChange={e => setScoreThreshold(Math.max(0, Math.min(1, parseFloat(e.target.value) || 0)))}
+              onChange={e => setScoreThreshold(Math.max(0, Math.min(1, parseFloat((e.target as HTMLInputElement).value) || 0)))}
               className="llm-hub-search-param-input"
             />
           </label>
@@ -1013,7 +1000,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
               type="text"
               placeholder={t("settings.searchFileExtensions.placeholder")}
               value={searchFileExtensions}
-              onChange={e => setSearchFileExtensions(e.target.value)}
+              onChange={e => setSearchFileExtensions((e.target as HTMLInputElement).value)}
               className="llm-hub-search-param-input"
             />
           </label>
@@ -1029,7 +1016,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
             className="llm-hub-search-query-input"
             placeholder={t("search.queryPlaceholder")}
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={e => setQuery((e.target as HTMLInputElement).value)}
             onKeyDown={handleKeyDown}
             rows={2}
           />
@@ -1065,7 +1052,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                       placeholder={t("search.keywordFilterOr")}
                       value={filter.value}
                       onChange={e => {
-                        const val = e.target.value;
+                        const val = (e.target as HTMLInputElement).value;
                         setKeywordFilters(prev => prev.map(f => f.id === filter.id ? { ...f, value: val } : f));
                       }}
                       onClick={e => e.stopPropagation()}
@@ -1202,7 +1189,7 @@ export default function SearchPanel({ plugin, onChatWithResults, onDiscussionWit
                       onClick={e => e.stopPropagation()}
                       onChange={e => {
                         e.stopPropagation();
-                        const mode = e.target.value as PdfResultMode;
+                        const mode = (e.target as HTMLInputElement).value as PdfResultMode;
                         setPdfModes(prev => new Map(prev).set(index, mode));
                         // Remember the latest choice as the default for future searches
                         setDefaultPdfMode(mode);
