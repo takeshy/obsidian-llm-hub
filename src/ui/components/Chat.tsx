@@ -116,6 +116,7 @@ import { discoverSkills, buildSkillSystemPrompt, watchSkillFiles, collectSkillWo
 import { DEFAULT_BUILTIN_SKILL_IDS, builtinFolderPath, restoredSkillPaths, prunedSkillPaths, getBuiltinSkillMetadata, fileSkillFor, type FileSkill } from "src/core/builtinSkills";
 import { loadOkfRoutingIndexes, buildBuiltinOkfSystemPrompt, buildOkfSystemPrompt, discoverOkfBundles, getBuiltinOkfBundle, isBuiltinOkfBundleId, type OkfBundle } from "src/core/okfLoader";
 import { executeReadOkfDocumentTool, READ_OKF_DOCUMENT_TOOL, READ_OKF_DOCUMENT_TOOL_NAME } from "src/core/okfDocumentTool";
+import { executeOkfOntologyTool, isOntologyToolName, ONTOLOGY_TOOLS } from "src/core/okfOntologyTools";
 import { promptForValue } from "./workflow/ValuePromptModal";
 import { t } from "src/i18n";
 import { getLiveProviders } from "src/core/live/live-session";
@@ -770,7 +771,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		const okfRoot = getOkfRoot();
 		const externalOkfBundleIds = bundleIds.filter(id => !isBuiltinOkfBundleId(id));
 		if (!okfRoot || externalOkfBundleIds.length === 0) return systemPrompt;
-		return systemPrompt + await buildOkfSystemPrompt(plugin.app, okfRoot, externalOkfBundleIds);
+		return systemPrompt + await buildOkfSystemPrompt(plugin.app, okfRoot, externalOkfBundleIds, { ontologyTools: true });
 	}, [getOkfRoot, plugin]);
 
 	// Cleanup MCP executor and persistent CLI session on unmount
@@ -1519,7 +1520,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						const skillWorkflowMap = collectSkillWorkflows(cliLoadedSkills);
 						const skillScriptMap = collectSkillScripts(cliLoadedSkills);
 						if (cliLoadedSkills.some(s => !s.instructions)) codexTools.push(readSkillTool);
-						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL);
+						if (capabilities.useOkf) codexTools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
 						if (skillWorkflowMap.size > 0) codexTools.push(buildSkillWorkflowTool(skillWorkflowMap));
 						if (skillScriptMap.size > 0) codexTools.push(skillScriptTool);
 						// RAG has its own toggle, so it is offered regardless of vaultToolMode.
@@ -1532,6 +1533,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						const codexToolExecutor = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
 							if (name === RAG_SEARCH_TOOL_NAME && ragSearchRunner) return ragSearchRunner.run(args);
 							if (name === READ_SKILL_TOOL_NAME) return executeReadSkillTool(plugin.app, cliLoadedSkills, args.skillName as string);
+							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
 							if (name === READ_OKF_DOCUMENT_TOOL_NAME) return executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, args.bundleId as string, args.path as string, args.startLine as number | undefined, args.endLine as number | undefined);
 							if (name === "run_skill_workflow" && skillWorkflowMap.size > 0) {
 								return runSkillWorkflow(
@@ -1992,7 +1994,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				if (wantsTools && llmConfig.framework === "opencode") {
 					const openCodeTools = [...capabilities.tools];
 					if (ragSearchRunner) openCodeTools.push(RAG_SEARCH_TOOL);
-					if (capabilities.useOkf) openCodeTools.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOkf) openCodeTools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
 
 					const openCodeSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
 					const openCodeSkillScriptMap = collectSkillScripts(llmLoadedSkills);
@@ -2045,6 +2047,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						}
 						if (name === "execute_javascript") return handleExecuteJavascriptTool(args);
 						if (name === GET_WORKFLOW_SPEC_TOOL_NAME) return handleGetWorkflowSpec(args, plugin);
+						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
 						if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 							return executeReadOkfDocumentTool(
 								plugin.app,
@@ -2117,7 +2120,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							console.error("Failed to fetch MCP tools:", e);
 						}
 					}
-					if (capabilities.useOkf) toolsBundle.push(READ_OKF_DOCUMENT_TOOL);
+					if (capabilities.useOkf) toolsBundle.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
 
 					// Skill workflow / script tools
 					const llmSkillWorkflowMap = collectSkillWorkflows(llmLoadedSkills);
@@ -2157,6 +2160,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 							return handleGetWorkflowSpec(args, plugin);
 						}
+						if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
 						if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 							return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 								typeof args.bundleId === "string" ? args.bundleId : "",
@@ -2562,7 +2566,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					}
 				}
 
-				if (capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
+				if (capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
 
 				const apiLoadedSkills = capabilities.skills;
 				if (apiLoadedSkills.length > 0) {
@@ -2612,6 +2616,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 					if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 						return handleGetWorkflowSpec(args, plugin);
 					}
+					if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
 					if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 						return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 							typeof args.bundleId === "string" ? args.bundleId : "",
@@ -2924,7 +2929,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						tools.push(skillScriptTool);
 					}
 
-					if (toolsEnabled && capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL);
+					if (toolsEnabled && capabilities.useOkf) tools.push(READ_OKF_DOCUMENT_TOOL, ...ONTOLOGY_TOOLS);
 
 					// Create context for tools (Obsidian tools only)
 					const obsidianToolExecutor = toolsEnabled
@@ -2991,6 +2996,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 							if (name === GET_WORKFLOW_SPEC_TOOL_NAME) {
 								return handleGetWorkflowSpec(args, plugin);
 							}
+							if (isOntologyToolName(name)) return await executeOkfOntologyTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds, name, args);
 							if (name === READ_OKF_DOCUMENT_TOOL_NAME) {
 								return await executeReadOkfDocumentTool(plugin.app, getOkfRoot(), capabilities.okfBundleIds,
 									typeof args.bundleId === "string" ? args.bundleId : "",
