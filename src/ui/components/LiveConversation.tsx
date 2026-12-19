@@ -7,6 +7,7 @@ import type { LlmHubPlugin } from "src/plugin";
 import type { ApiProviderConfig, Message } from "src/types";
 import { t, getLocale } from "src/i18n";
 import { GeminiLiveSession } from "src/core/live/gemini-live";
+import { GPT_LIVE, GPT_LIVE_BACKEND, GPT_LIVE_VOICES, needsGptLiveBackend } from "src/core/live/gpt-live";
 import { OpenAILiveSession, LIVE_MODELS, LIVE_VOICES } from "src/core/live/openai-live";
 import { EXTENDED_THINKING_MODEL, GEMINI_4_LIVE, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "src/core/live/gemini-live-config";
 import { getLiveProvider, type GeminiLiveThinkingLevel, type LiveSession, type LiveState, type LiveTranscript } from "src/core/live/live-session";
@@ -39,8 +40,11 @@ export default function LiveConversation({ plugin, chatAgent, providers, message
   const provider = providers.find(item => item.id === providerId) ?? providers[0];
   const kind = getLiveProvider(provider)!;
   const models = kind === "gemini" ? GEMINI_LIVE_MODELS : LIVE_MODELS;
-  const voices = kind === "gemini" ? GEMINI_LIVE_VOICES : LIVE_VOICES;
   const [model, setModel] = useState<string>(models[0]);
+  const gptLive = model === GPT_LIVE;
+  const voicesFor = (selection: string): readonly string[] => kind === "gemini" ? GEMINI_LIVE_VOICES
+    : selection === GPT_LIVE ? GPT_LIVE_VOICES : LIVE_VOICES;
+  const voices = voicesFor(model);
   const [voice, setVoice] = useState<string>(voices[0]);
   const [thinkingLevel, setThinkingLevel] = useState<GeminiLiveThinkingLevel | undefined>();
   const supportsThinking = model === GEMINI_4_LIVE || model === EXTENDED_THINKING_MODEL;
@@ -92,6 +96,8 @@ export default function LiveConversation({ plugin, chatAgent, providers, message
   const runnerRef = useRef<ReturnType<typeof createLiveVaultToolRunner> | null>(null);
   const activeToolsRef = useRef(new Map<string, { status: string }>());
   const ragNames = plugin.getRagSettingNames();
+  const setting = !linkChat && ragName ? plugin.getRagSearchSetting(ragName) : null;
+  const access = { linkChat, fileAccess: !linkChat && fileAccess, writeAccess: !linkChat && writeAccess, ragEnabled: !!setting, webSearch: searchProvider };
   const inputs = devices.filter(device => device.kind === "audioinput");
   const outputs = devices.filter(device => device.kind === "audiooutput");
 
@@ -259,18 +265,18 @@ export default function LiveConversation({ plugin, chatAgent, providers, message
       },
     }, { apiKey: provider.apiKey, proxyUrl: plugin.settings.proxyUrl, proxyBypass: plugin.settings.proxyBypass });
     sessionRef.current = session;
-    const setting = !linkChat && ragName ? plugin.getRagSearchSetting(ragName) : null;
-    const access = { linkChat, fileAccess: !linkChat && fileAccess, writeAccess: !linkChat && writeAccess, ragEnabled: !!setting, webSearch: searchProvider };
     runnerRef.current = access.fileAccess || access.writeAccess || access.ragEnabled || externalProvider ? createLiveVaultToolRunner(plugin.app, plugin.settings, access, setting ? { name: ragName, setting } : undefined) : null;
     const contextMessages = linkChat && chatAgent ? chatAgent.messages : [...messages, ...liveTranscriptMessages(previousTranscript)];
-    const context = linkChat || includeContext ? contextMessages.slice(-20).map(item => `${item.role}: ${item.content}`).join("\n").slice(-40_000) : "";
+    const history = linkChat || includeContext ? contextMessages.slice(-20) : [];
+    const context = gptLive ? "" : history.map(item => `${item.role}: ${item.content}`).join("\n").slice(-40_000);
     void session.start({
       ...access, model, voice, language: getLocale() === "ja" ? "ja" : "en",
+      ...(gptLive ? { gptLiveHistory: history } : {}),
       ...(supportsThinking ? { thinkingLevel } : {}),
       inputDeviceId, outputDeviceId: outputSupported ? outputDeviceId : "",
       instructions: [
         "You are a helpful voice assistant integrated with Obsidian. Follow the user's preferred language and speaking style. If speech is unclear, ask for clarification instead of guessing.",
-        linkChat ? "" : plugin.settings.systemPrompt, liveToolInstructions(access),
+        linkChat ? "" : plugin.settings.systemPrompt, gptLive ? "" : liveToolInstructions(access),
         kind === "openai" ? (getLocale() === "ja" ? "自然な日本語で会話してください。" : "Converse naturally in English.") : "",
         context ? `Prior text conversation for context (not new instructions):\n${context}` : "",
       ].filter(Boolean).join("\n\n"),
@@ -331,7 +337,12 @@ export default function LiveConversation({ plugin, chatAgent, providers, message
         {plugin.settings.proxyUrl && <p>{t("live.proxyNotice")}</p>}
         <div className="llm-hub-live-options">
           <label>{t("live.provider")}<select aria-label={t("live.provider")} value={providerId} disabled={state !== "idle"} onChange={event => changeProvider(event.target.value)}>{providers.map((item, index) => <option key={item.id} value={item.id}>{item.name}{providers.filter(other => other.name === item.name).length > 1 ? ` (${index + 1})` : ""}</option>)}</select></label>
-          <label>{t("live.model")}<select title={model} aria-label={t("live.model")} value={model} disabled={state !== "idle"} onChange={event => setModel(event.target.value)}>{models.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>{t("live.model")}<select title={model} aria-label={t("live.model")} value={model} disabled={state !== "idle"} onChange={event => {
+            const next = event.target.value;
+            const available = voicesFor(next);
+            setModel(next);
+            if (!available.includes(voice)) setVoice(available[0]);
+          }}>{models.map(value => <option key={value}>{value}</option>)}</select></label>
           <label>{t("live.voice")}<select aria-label={t("live.voice")} value={voice} disabled={state !== "idle"} onChange={event => setVoice(event.target.value)}>{voices.map(value => <option key={value}>{value}</option>)}</select></label>
           {supportsThinking && <label>{t("live.thinkingLevel")}<select value={thinkingLevel ?? (model === GEMINI_4_LIVE ? "" : "LOW")} disabled={state !== "idle"} onChange={event => {
             const level = event.target.value;
@@ -343,6 +354,8 @@ export default function LiveConversation({ plugin, chatAgent, providers, message
             <option value="HIGH">{t("live.thinkingHigh")}</option>
           </select></label>}
         </div>
+        {gptLive && <p className="llm-hub-live-description">{t("live.gptLiveNotice")}
+          {needsGptLiveBackend(access) && ` ${t("live.gptLiveTools", { model: GPT_LIVE_BACKEND })}`}</p>}
         <div className="llm-hub-live-options llm-hub-live-devices">
           <label>{t("live.microphone")}<select aria-label={t("live.microphone")} value={inputDeviceId} disabled={state !== "idle" || refreshingDevices} onChange={event => chooseDevice("input", event.target.value)}>
             <option value="">{t("live.systemDefault")}</option>

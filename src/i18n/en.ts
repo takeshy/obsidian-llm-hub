@@ -29,6 +29,8 @@ export const en = {
   "live.showCall": "Show live conversation",
   "live.description": "AI voice · audio sent to the selected provider · API charges apply",
   "live.proxyNotice": "The HTTP proxy is used for session setup. Realtime audio uses a direct connection and may be blocked on networks that require a proxy.",
+  "live.gptLiveNotice": "GPT-Live lets you speak while the assistant talks. Voice time is billed by duration.",
+  "live.gptLiveTools": "Standalone tools use {{model}} at additional cost.",
   "live.model": "Model",
   "live.voice": "Voice",
   "live.thinkingLevel": "Thinking level",

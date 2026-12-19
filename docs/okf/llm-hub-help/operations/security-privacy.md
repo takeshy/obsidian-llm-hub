@@ -3,7 +3,7 @@ type: Playbook
 title: Security and Privacy
 description: LLM Hub protects users with confirmation flows, optional encryption, folder access limits, scoped tools, and sandboxed MCP Apps.
 tags: [security, privacy, encryption]
-timestamp: 2026-07-05T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Security and Privacy
@@ -22,7 +22,7 @@ MCP Apps run in sandboxed iframes and cannot directly access the parent Obsidian
 
 # Live Voice Sessions
 
-Live sends microphone audio to the official Gemini or OpenAI API chosen inside the Live dialog, independently of the normal chat model. Any registered official Gemini/OpenAI key can be selected; text-chat enabled/verification flags do not gate Live. Stop before switching provider/model; prior transcripts remain in the dialog. The saved key creates short-lived credentials locally: a single-use Gemini WebSocket token or OpenAI WebRTC client secret. Session setup follows HTTP proxy settings; realtime media is direct. No KiokuFlow server is used.
+Live sends microphone audio to the official Gemini or OpenAI API chosen inside the Live dialog, independently of the normal chat model. Any registered official Gemini/OpenAI key can be selected; text-chat enabled/verification flags do not gate Live. Stop before switching provider/model; prior transcripts remain in the dialog. The plugin uses the saved provider key to obtain a single-use Gemini token or an OpenAI Realtime client secret. GPT-Live sends the WebRTC offer and session settings directly to the OpenAI Live API with the saved key. Linked GPT-Live tasks send transcribed user speech to the selected chat model and return an excerpt of the result to OpenAI. Standalone GPT-Live tools use OpenAI Responses with gpt-6-luna. Session setup follows HTTP proxy settings; realtime media is direct. No KiokuFlow server is used.
 
 Users choose whether to include the current chat, enable read-only Vault access, and independently search an optional RAG index, even when direct Vault access is off. Vault reads, including unsaved editor text, honor the allowed-folder list. RAG results come from the selected index and are not filtered by that separate Vault tool folder list. Live has no write/delete, skill, script, MCP, or external Web search tools. Text transcripts follow the existing chat history and encryption settings; the plugin does not persist raw audio.
 

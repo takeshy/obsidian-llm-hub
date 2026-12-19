@@ -7,6 +7,7 @@ export type GeminiLiveThinkingLevel = "LOW" | "MEDIUM" | "HIGH";
 export interface LiveTranscript { id: string; role: "user" | "assistant"; text: string }
 export interface LiveOptions extends LiveFileAccess {
   model: string; voice: string; instructions: string; language: "ja" | "en";
+  gptLiveHistory?: { role: "user" | "assistant" | "tool"; content: string }[];
   inputDeviceId?: string; outputDeviceId?: string;
   thinkingLevel?: GeminiLiveThinkingLevel;
 }

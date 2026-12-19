@@ -1,6 +1,7 @@
 import { buildSdkFetch } from "../providerFetch";
 import type { LiveConnectionConfig, LiveOptions } from "./live-session";
 import { geminiLiveSetup } from "./gemini-live-config";
+import { GPT_LIVE, gptLiveConfig } from "./gpt-live";
 import { openAILiveTools } from "./live-tool-definitions";
 
 function liveFetch(connection: LiveConnectionConfig): typeof fetch {
@@ -35,7 +36,11 @@ export function openAILiveConfig(options: LiveOptions) {
     type: "realtime", model: options.model, instructions: options.instructions,
     tools: openAILiveTools(options),
     audio: {
-      input: { transcription: { model: "gpt-4o-mini-transcribe", language: options.language }, turn_detection: { type: "server_vad", create_response: true, interrupt_response: true } },
+      input: {
+        transcription: { model: "gpt-live-transcribe", languages: [options.language] },
+        // Turn detection belongs to the speech-to-speech session, not a transcription-only session.
+        turn_detection: { type: "server_vad", create_response: true, interrupt_response: true },
+      },
       output: { voice: options.voice },
     },
   };
@@ -44,6 +49,18 @@ export function openAILiveConfig(options: LiveOptions) {
 export async function createOpenAILiveAnswer(options: LiveOptions, sdp: string, connection: LiveConnectionConfig, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted();
   const request = liveFetch(connection);
+  if (options.model === GPT_LIVE) {
+    const response = await checked(await request("https://api.openai.com/v1/live/sessions", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${connection.apiKey}` },
+      body: JSON.stringify({ session: gptLiveConfig(options), transport: { type: "webrtc", sdp } }), signal,
+    }), [connection.apiKey]);
+    const body = await response.json() as { transport?: { type?: unknown; sdp?: unknown } };
+    signal.throwIfAborted();
+    if (body.transport?.type !== "webrtc" || typeof body.transport.sdp !== "string" || !body.transport.sdp.trim()) {
+      throw new Error("Invalid GPT-Live WebRTC answer");
+    }
+    return body.transport.sdp;
+  }
   const tokenResponse = await checked(await request("https://api.openai.com/v1/realtime/client_secrets", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${connection.apiKey}` },
     body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 60 }, session: openAILiveConfig(options) }), signal,

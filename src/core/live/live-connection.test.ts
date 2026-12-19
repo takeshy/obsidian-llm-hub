@@ -19,6 +19,7 @@ describe("Live authentication", () => {
     expect(auth.headers.Authorization).toBe("Bearer private-api-key");
     const session = JSON.parse(auth.body).session;
     expect(session.type).toBe("realtime");
+    expect(session.audio.input.transcription).toEqual({ model: "gpt-live-transcribe", languages: ["ja"] });
     expect(session.audio.input.turn_detection).toEqual({ type: "server_vad", create_response: true, interrupt_response: true });
     expect(session.audio.output.voice).toBe("marin");
     expect(session.tools.some((tool: { name: string }) => tool.name === "read_note")).toBe(true);
@@ -28,6 +29,45 @@ describe("Live authentication", () => {
     expect(init.headers.Authorization).toBe("Bearer ek_short-lived");
     expect(init.headers["Content-Type"]).toBe("application/sdp");
     expect(init.body).toBe("offer-sdp");
+  });
+
+  it("creates GPT-Live directly with only enabled tools and structured history", async () => {
+    request.mockResolvedValue(Response.json({ transport: { type: "webrtc", sdp: "answer" } }));
+    const call: LiveOptions = { ...options, model: "gpt-live-1.2", voice: "harema", fileAccess: false,
+      gptLiveHistory: [{ role: "tool", content: "not included" }, { role: "user", content: "質問" }, { role: "assistant", content: "回答" }] };
+    expect(await createOpenAILiveAnswer(call, "offer", connection, new AbortController().signal)).toBe("answer");
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/live/sessions");
+    expect(init.headers.Authorization).toBe("Bearer private-api-key");
+    const { session, transport } = JSON.parse(init.body);
+    expect(transport).toEqual({ type: "webrtc", sdp: "offer" });
+    expect(session.audio).toEqual({ output: { voice: "harema" } });
+    expect(session.model).toBe("gpt-live-1.2");
+    expect(session.input).toEqual([
+      { type: "message", role: "user", content: [{ type: "input_text", text: "質問" }] },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: "回答" }] },
+    ]);
+    expect(session.delegation.type).toBe("responses");
+    expect(session.delegation.responses.model).toBe("gpt-6-luna");
+    expect(session.delegation.responses.tools).toEqual([expect.objectContaining({ type: "function", name: "rag_search", strict: false })]);
+  });
+
+  it.each([true, false])("avoids a Responses model for linked chat or voice only (linked=%s)", async linkChat => {
+    request.mockResolvedValue(Response.json({ transport: { type: "webrtc", sdp: "answer" } }));
+    await createOpenAILiveAnswer({ ...options, model: "gpt-live-1.2", linkChat, fileAccess: linkChat, ragEnabled: linkChat },
+      "offer", connection, new AbortController().signal);
+    const { session } = JSON.parse(request.mock.calls[0][1].body);
+    expect(session.delegation).toEqual({ type: "client" });
+    expect(session.input).toEqual([]);
+    expect(session.tools).toBeUndefined();
+  });
+
+  it("rejects malformed GPT-Live answers without a second session", async () => {
+    request.mockResolvedValue(Response.json({ transport: {} }));
+    await expect(createOpenAILiveAnswer({ ...options, model: "gpt-live-1.2" }, "offer", connection, new AbortController().signal))
+      .rejects.toThrow("Invalid GPT-Live WebRTC answer");
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("restricts a single-use Gemini token to the same setup sent over the socket", async () => {

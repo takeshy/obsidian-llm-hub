@@ -27,6 +27,8 @@ export const ja: Record<string, string> = {
   "live.showCall": "ライブ会話を表示",
   "live.description": "AI音声・音声は選択したプロバイダーに送信・API利用料がかかります",
   "live.proxyNotice": "HTTPプロキシは接続の準備に使用します。リアルタイム音声は直接接続するため、プロキシが必須のネットワークでは利用できない場合があります。",
+  "live.gptLiveNotice": "GPT-LiveではAIが話している間も話しかけられます。通話時間に応じて料金がかかります。",
+  "live.gptLiveTools": "単独で有効にしたツールの操作には {{model}} の料金もかかります。",
   "live.model": "モデル",
   "live.voice": "声",
   "live.thinkingLevel": "推論レベル",

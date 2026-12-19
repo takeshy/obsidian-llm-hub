@@ -115,6 +115,8 @@ Talk directly with **Gemini** or **OpenAI** by voice. Live has its own provider,
 3. Choose whether to turn on **Use current chat settings**. Leave it off to configure Live separately, or turn it on to use your chat model, skills, and tools.
 4. Click **Start conversation**. Setup closes and the existing chat sidebar shows the transcript as you speak. Use the controls below the messages to **Mute** / **Unmute**, **Stop**, or **End conversation**.
 
+OpenAI defaults to `gpt-realtime-2.1`. Choose `gpt-realtime-2.1-mini` for lower cost. Both use `gpt-live-transcribe` for your speech. For simultaneous speaking and listening, choose `gpt-live-1.2` (billed by duration). With **Use current chat settings** on, GPT-Live sends spoken requests directly to the selected chat model. With it off, voice-only calls use no second model. Enabling standalone Vault, RAG, or web tools adds `gpt-6-luna` charges when GPT-Live delegates work.
+
 <img src="docs/images/llm_live.png" width="600" alt="OpenAI Live with Chat context enabled, Use current chat settings unchecked, and Vault access, Web search, and RAG off">
 
 **Share recent messages only.** In the OpenAI example above, **Chat context** lets Live follow the conversation. Vault reading and writing, Web search, and RAG are all off. Chat skills and MCP servers stay unavailable in this mode.
@@ -127,7 +129,7 @@ With **Use current chat settings** off, you can choose each Live option independ
 
 | Option | What it enables |
 |--------|-----------------|
-| **Chat context** | Include the last 20 text messages, up to 40,000 characters. |
+| **Chat context** | Include up to 20 recent messages (40,000 characters, or 7,600 UTF-8 bytes for GPT-Live). |
 | **Read vault notes** | Read and search notes within **LLM vault tool folders**, including unsaved text in the current Markdown editor. |
 | **Write vault notes** | Create notes, append dictation, or edit existing passages in the allowed folders. Off by default. Set auto-approval and its target here or in chat. Other writes show the chat diff dialog. |
 | **Web search** | Choose Tavily or Brave Search for either voice provider using the keys saved in Settings → Web search. Google Search is available for Gemini and keeps the transcript in the call. Search is off by default. |
