@@ -14,6 +14,7 @@
 - **Workflow Builder** - Automate multi-step tasks with visual node editor and 25 node types
 - **Dashboard Hub Integration** - Supply AI models, Chat, Base generation, and Workflow execution to the separate [Dashboard Hub](https://github.com/takeshy/obsidian-dashboard-hub) plugin
 - **Semantic Search (RAG)** - Local vector search with dedicated search tab, PDF preview, and result-to-chat flow
+- **[Ontologies](#ontologies)** - Check rules in chat or run saved tests locally, with or without an OKF bundle
 - **Discussion Hub Integration** - Supply API, CLI, and local models to the separate multi-provider [Discussion Hub](https://github.com/takeshy/obsidian-discussion-hub) plugin
 - **Edit History** - Track and restore AI-made changes with diff view
 - **Web Search** - Access current information with source links through Tavily or Brave Search
@@ -375,6 +376,35 @@ Extend the AI with custom instructions, reference materials, and executable work
 Create skills the same way as workflows — select **+ New (AI)**, check **"Create as agent skill"**, and describe what you want. The AI generates both the `SKILL.md` instructions and the workflow.
 
 > **For setup instructions and examples, see [Agent Skills](docs/okf/llm-hub-help/features/agent-skills.md)**
+
+## Ontologies
+
+An ontology defines concepts and the rules that connect them. In the [member discount sample](docs/examples/member-discount.md), an order qualifies if it totals at least ¥3,000 and the buyer has an active membership and at least five purchases.
+
+**Try the sample without AI**
+
+1. Download the raw Markdown file from the link above and save it in your vault. Keep its `type: Ontology` frontmatter. The note itself contains the rules, so you can use it without setting up OKF.
+2. Click **+** next to **Knowledge** in chat, choose **Ontologies**, and select **Member discount**. You can select multiple notes.
+3. Click the selected name below the chat input. The diagram shows the OWL rules in the note’s JSON-LD block (`jsonld`). Use **Edit comments** to add a note (`rdfs:comment`) to the whole ontology or to any concept. Comments do not affect the verdict.
+
+![The discount rule links an eligible order to a preferred member and shows both sets of conditions](docs/images/ontology-graph.png)
+
+The dialog loads the test cases (`individuals`) and expected results (`expected`) from the note’s separate `json` block. Click **Run locally**. All five checks should match. `orderB` falls below the minimum. The result for `orderC` is **Unknown** because Ren’s purchase count is missing.
+
+![Five matching results, including an ineligible order and an order with missing information](docs/images/ontology-tests.png)
+
+Try changing `orderB`’s `total` from `2999` to `3000` in **Test data (JSON)** and run again. Only `orderB` changes to **Applies**, so it no longer matches the saved expectation. **Reset to defaults** restores the saved inputs. Edits in the test box leave the note unchanged. Some details under **Results and explanations** appear in Japanese even when the interface is in English.
+
+**Use or create rules in chat**
+
+Use a chat model that supports tool calls. With the sample selected, ask “Aki has an active membership and five purchases. Does a ¥4,500 order qualify for the discount?”
+
+- **Standalone note** — Under **Knowledge → + → Create an ontology**, choose **Draft with AI**. This enables the `ontology` skill. Describe your rules, send the message, then choose **Review and save** on the validation card and **Save and use in chat**.
+- **OKF bundle** — Select the bundle under **Knowledge → + → OKF**, enable `okf-ontology`, and ask it to build rules from the bundle’s documents and cite the sources. Save the validated document as `ontology.md` beside the bundle’s `index.md`.
+
+Both skills ask the model to include boundary tests and expected results. Tests are optional, so check that the draft includes both blocks before saving. Here’s a prompt for a new standalone note.
+
+> Orders of ¥5,000 or more qualify for free shipping. Create the ontology and include tests for ¥4,999, ¥5,000 and a missing total. The expected results are “Does not apply”, “Applies” and “Unknown”, in that order.
 
 ---
 
