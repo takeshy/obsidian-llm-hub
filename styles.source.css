@@ -3661,4 +3661,10 @@ body .llm-hub-hidden.llm-hub-hidden {
   margin-left: 24px;
 }
 
+/* The shared label contains an SVG and a text node. Keep its Knowledge tooltip. */
+.llm-hub-okf-selector .ontology-label {
+  font-size: 0;
+  gap: 0;
+}
+
 /* @chat-ui-styles */
