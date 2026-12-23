@@ -87,6 +87,7 @@ interface InputAreaProps {
   mcpServers: McpServerConfig[]; // MCP server configurations
   onMcpServerToggle: (serverName: string, enabled: boolean) => void; // Per-server toggle handler
   slashCommands: SlashCommand[];
+  onClearSlashCommand: () => void;
   onSlashCommand: (command: SlashCommand) => string;
   availableSkills: SkillMetadata[];
   activeSkillPaths: string[];
@@ -170,6 +171,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
   onMcpServerToggle,
   slashCommands,
   onSlashCommand,
+  onClearSlashCommand,
   availableSkills,
   activeSkillPaths,
   onToggleSkill,
@@ -406,6 +408,7 @@ const InputArea = forwardRef<InputAreaHandle, InputAreaProps>(function InputArea
     const value = (e.target as HTMLInputElement).value;
     const cursorPos = (e.target as HTMLTextAreaElement).selectionStart;
     setInput(value);
+    if (!value.trim()) onClearSlashCommand();
     historyIndexRef.current = null;
 
     // Check for slash command trigger (only at start of input)

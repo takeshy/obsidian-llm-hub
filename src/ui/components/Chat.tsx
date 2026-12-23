@@ -3,6 +3,7 @@ import { OntologyContext, useOntologyChat } from "obsidian-llm-hub-common/modals
 import { standaloneOntologyPrompt } from "obsidian-llm-hub-common/skills";
 import type { TargetedMouseEvent } from "preact";
 import { availableMcpServers } from "src/core/platformCapabilities";
+import { chatVaultAccess, isGemma4 } from "src/core/chatVaultMode";
 import { getAvailableModels } from "src/core/availableModels";
 import { routeChatCapabilities, restrictChatToolCalls } from "src/core/chatRouting";
 import { getRagDecisionConfig } from "src/core/ragDecision";
@@ -50,7 +51,6 @@ import {
 	type KnowledgeSource,
 	type SlashCommand,
 	type ChatProvider,
-	type VaultToolNoneReason,
 	type VaultToolMode,
 	type McpServerConfig,
 	type McpAppInfo,
@@ -296,37 +296,20 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const ragTopK = selectedRagConfig?.topK ?? DEFAULT_RAG_SETTING.topK;
 	const ragJevEnabled = Boolean(getJevRagMode(selectedRagConfig) === "rerank" && getRagDecisionConfig(plugin.settings));
 
-	// Vault tool mode includes readOnly for search/read without mutations.
-	// Gemma 4 + RAG: must disable function calling tools (mutually exclusive)
-	const initialModel = plugin.getSelectedModel();
-	// Mirror isCliMode's exception for tools-capable Local LLMs: they should
-	// boot with vaultToolMode "all", not "none" — same default as API providers.
-	const initialLocalLlmConfig = isLocalLlmModel(initialModel)
-		? getLocalLlmConfig(initialModel, plugin.settings)
-		: null;
-	const initialLocalLlmToolsCapable = !!(initialLocalLlmConfig
-		&& isLocalLlmToolsEnabled(initialLocalLlmConfig, initialLocalLlmConfig.model));
-	const isInitialVaultRestrictedCli = initialModel === "antigravity-cli"
-		|| initialModel === "claude-cli"
-		|| (isLocalLlmModel(initialModel) && !initialLocalLlmToolsCapable);
-	const initialGemma4Rag = initialModel.toLowerCase().includes("gemma-4")
-		&& (plugin.getSelectedRagSettingName() != null || plugin.workspaceState.webSearchEnabled === true);
 	const [chatWriteApproval, setChatWriteApproval] = useState(plugin.settings.chatWriteApproval);
 	const updateWriteApproval = (approval: typeof chatWriteApproval) => {
 		setChatWriteApproval(approval);
 		plugin.settings.chatWriteApproval = approval;
 		void plugin.saveSettings();
 	};
-	const [vaultToolMode, setVaultToolMode] = useState<VaultToolMode>(
-		(isInitialVaultRestrictedCli || initialGemma4Rag) ? "none" : "all"
-	);
-	// Reason why vault tools are "none" - determines whether MCP should also be disabled
-	const [vaultToolNoneReason, setVaultToolNoneReason] = useState<VaultToolNoneReason | null>(
-		isInitialVaultRestrictedCli ? "cli" : initialGemma4Rag ? "manual" : null
-	);
+	const [preferredVaultMode, setPreferredVaultMode] = useState<VaultToolMode>(plugin.workspaceState.vaultToolMode ?? "all");
+	// Capture overrides in the turn's render so a background turn cannot affect a later chat.
+	const [slashCommand, setSlashCommand] = useState<SlashCommand | null>(null);
+	const { mode: vaultToolMode, restrictedCli: isVaultToolRestrictedCliMode, gemmaRag, localConfig: currentLocalLlmConfig } =
+		chatVaultAccess(currentModel, plugin.settings, selectedRagSetting, preferredVaultMode, slashCommand?.vaultToolMode);
 	// MCP servers state: local copy with per-server enabled state (for chat session)
 	const [mcpServers, setMcpServers] = useState(() =>
-		(isInitialVaultRestrictedCli || initialGemma4Rag)
+		(isVaultToolRestrictedCliMode || gemmaRag)
 			? availableMcpServers(plugin.settings.mcpServers).map(s => ({ ...s, enabled: false }))
 			: availableMcpServers(plugin.settings.mcpServers)
 	);
@@ -388,9 +371,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		onStarted: () => handleAutoReadAloudChange(true),
 	});
 	const pendingExternalSelectionRef = useRef<{ text: string; sourcePath?: string } | null>(null);
-	const currentSlashCommandRef = useRef<SlashCommand | null>(null);
 	// A slash command with confirmEdits off writes without asking.
-	const autoApplyEdits = () => currentSlashCommandRef.current?.confirmEdits === false;
+	const autoApplyEdits = () => slashCommand?.confirmEdits === false;
 	const confirmWritesFor = (controller: AbortController) => chatNoteWriteConfirmation(
 		plugin.app, plugin.settings.chatWriteApproval, autoApplyEdits, () => controller.abort(),
 	);
@@ -398,8 +380,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		model: ModelType;
 		ragSetting: string | null;
 		webSearch: boolean;
-		vaultToolMode: VaultToolMode;
-		vaultToolNoneReason: VaultToolNoneReason | null;
 		mcpServers: McpServerConfig[];
 	} | null>(null);
 	const mcpExecutorRef = useRef<McpToolExecutor | null>(null);
@@ -494,16 +474,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const isCodexCliMode = !Platform.isMobile && currentModel === "codex-cli";
 	const isLocalLlmMode = !Platform.isMobile && isLocalLlmModel(currentModel);
 	const isApiProviderMode = isApiProviderModel(currentModel);
-	// Local LLMs with an OpenAI-compatible framework + a tools-capable model
-	// can use vault tools just like API providers. Exclude them from the
-	// "CLI mode" lockdown that forces vaultToolMode to "none" and hides MCP.
-	const currentLocalLlmConfig = isLocalLlmMode ? getLocalLlmConfig(currentModel, plugin.settings) : null;
-	const isLocalLlmToolsCapable = !!(currentLocalLlmConfig
-		&& isLocalLlmToolsEnabled(currentLocalLlmConfig, currentLocalLlmConfig.model));
-	const isCliMode = isAntigravityCliMode || isClaudeCliMode || isCodexCliMode
-		|| (isLocalLlmMode && !isLocalLlmToolsCapable);
-	const isVaultToolRestrictedCliMode = isAntigravityCliMode || isClaudeCliMode
-		|| (isLocalLlmMode && !isLocalLlmToolsCapable);
+	const isCliMode = isVaultToolRestrictedCliMode || isCodexCliMode;
 
 	// Resolve API provider config from current model name ("api:{providerId}")
 	const getActiveApiProvider = (): ApiProviderConfig | null => {
@@ -865,6 +836,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	// Listen for workspace state changes
 	useEffect(() => {
 		const handleWorkspaceStateLoaded = () => {
+			setPreferredVaultMode(plugin.workspaceState.vaultToolMode ?? "all");
 			setRagSettingNames(plugin.getRagSettingNames());
 			setSelectedRagSetting(plugin.getSelectedRagSettingName());
 			setWebSearchEnabled(plugin.workspaceState.webSearchEnabled === true);
@@ -882,6 +854,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		plugin.settingsEmitter.on("rag-top-k-changed", handleRagTopKChanged);
 		plugin.settingsEmitter.on("rag-filter-changed", handleRagTopKChanged);
 		plugin.settingsEmitter.on("workspace-state-loaded", handleWorkspaceStateLoaded);
+		plugin.settingsEmitter.on("vault-tool-mode-changed", setPreferredVaultMode);
+		// Workspace loading can finish between the first render and subscription.
+		setPreferredVaultMode(plugin.workspaceState.vaultToolMode ?? "all");
 		plugin.settingsEmitter.on("rag-setting-changed", handleRagSettingChanged);
 		plugin.settingsEmitter.on("search-selection-changed", handleSearchSelectionChanged);
 
@@ -889,6 +864,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			plugin.settingsEmitter.off("rag-top-k-changed", handleRagTopKChanged);
 			plugin.settingsEmitter.off("rag-filter-changed", handleRagTopKChanged);
 			plugin.settingsEmitter.off("workspace-state-loaded", handleWorkspaceStateLoaded);
+			plugin.settingsEmitter.off("vault-tool-mode-changed", setPreferredVaultMode);
 			plugin.settingsEmitter.off("rag-setting-changed", handleRagSettingChanged);
 			plugin.settingsEmitter.off("search-selection-changed", handleSearchSelectionChanged);
 		};
@@ -948,14 +924,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		}
 	}, [pendingEditFeedback, isLoading]);
 
-	// Keep the existing Gemma-specific local RAG behavior.
-	const isGemma4 = (model: string) => {
-		if (isApiProviderModel(model)) {
-			return getApiProviderModelName(model).toLowerCase().includes("gemma-4");
-		}
-		return model.toLowerCase().includes("gemma-4");
-	};
-
 	const handleSearchSelectionChange = (
 		selection: import("src/types").SearchSelection,
 		persist = true,
@@ -968,21 +936,20 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		setSelectedRagSetting(effectiveSelection.ragSetting);
 		setWebSearchEnabled(effectiveSelection.webSearch);
 		if (persist) void plugin.selectSearchSelection(effectiveSelection);
-		// Gemma 4: RAG selected → disable function calling tools
 		if (isGemma4(model) && effectiveSelection.ragSetting) {
-			setVaultToolMode("none");
-			setVaultToolNoneReason("manual");
 			setMcpServers(servers => servers.map(s => ({ ...s, enabled: false })));
 		}
 	};
 
 	// Handle vault tool mode change from UI
 	const handleVaultToolModeChange = (mode: VaultToolMode) => {
-		setVaultToolMode(mode);
-		setVaultToolNoneReason(mode === "none" ? "manual" : null);
+		setSlashCommand(command => command && { ...command, vaultToolMode: null });
+		plugin.workspaceState.vaultToolMode = mode;
+		plugin.settingsEmitter.emit("vault-tool-mode-changed", mode);
+		void plugin.saveWorkspaceState().catch(error => new Notice(formatError(error)));
 		// Gemma 4: vault tools enabled → clear RAG
-		if (isGemma4(currentModel) && mode !== "none" && selectedRagSetting) {
-			handleSearchSelectionChange({ ragSetting: null, webSearch: false });
+		if (gemmaRag && mode !== "none") {
+			handleSearchSelectionChange({ ragSetting: null, webSearch: webSearchEnabled });
 		}
 	};
 
@@ -995,8 +962,8 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			);
 			void plugin.saveSettings();
 			// Gemma 4: MCP server enabled → clear RAG
-			if (isGemma4(currentModel) && enabled && selectedRagSetting) {
-				handleSearchSelectionChange({ ragSetting: null, webSearch: false });
+			if (gemmaRag && enabled) {
+				handleSearchSelectionChange({ ragSetting: null, webSearch: webSearchEnabled });
 			}
 			return updated;
 		});
@@ -1027,40 +994,9 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 			persistentCliRef.current = null;
 		}
 
-		// Local LLMs with tools-capable framework + model behave like API
-		// providers for vault tool / MCP availability — not like CLIs.
-		const newLocalLlmConfig = isLocalLlmModel(model) ? getLocalLlmConfig(model, plugin.settings) : null;
-		const isNewLocalLlmToolsCapable = !!(newLocalLlmConfig
-			&& isLocalLlmToolsEnabled(newLocalLlmConfig, newLocalLlmConfig.model));
-		const isNewModelVaultRestrictedCli = model === "antigravity-cli" || model === "claude-cli"
-			|| (isLocalLlmModel(model) && !isNewLocalLlmToolsCapable);
-		// Auto-adjust search setting and vault tool mode for CLI mode and special models
-		if (isNewModelVaultRestrictedCli) {
-			// CLI mode: disable vault tools and MCP
-			setVaultToolMode("none");
-			setVaultToolNoneReason("cli");
+		const next = chatVaultAccess(model, plugin.settings, selectedRagSetting, preferredVaultMode);
+		if (next.restrictedCli || model === "codex-cli" || next.gemmaRag) {
 			setMcpServers(servers => servers.map(s => ({ ...s, enabled: false })));
-		} else if (model === "codex-cli") {
-			// Codex receives the plugin's confirmation-gated Vault tools over MCP.
-			setVaultToolMode("all");
-			setVaultToolNoneReason(null);
-			setMcpServers(servers => servers.map(s => ({ ...s, enabled: false })));
-		} else if (isImageGenerationModel(model)) {
-			// RAG was cleared above; image models keep any independent Web Search selection.
-			setVaultToolMode("all");
-			setVaultToolNoneReason(null);
-		} else if (isGemma4(model)) {
-			// Gemma 4: RAG and function calling are mutually exclusive
-			if (selectedRagSetting) {
-				// RAG active → disable vault tools
-				setVaultToolMode("none");
-				setVaultToolNoneReason("manual");
-				setMcpServers(servers => servers.map(s => ({ ...s, enabled: false })));
-			}
-		} else {
-			// Normal models: restore vault tools
-			setVaultToolMode("all");
-			setVaultToolNoneReason(null);
 		}
 	};
 
@@ -1133,18 +1069,28 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		return `\n\nAttached files:\n\n${sections.join("\n\n")}`;
 	};
 
+	const clearSlashCommand = () => {
+		const saved = preSlashSettingsRef.current;
+		if (!saved) return;
+		preSlashSettingsRef.current = null;
+		setSlashCommand(null);
+		setCurrentModel(saved.model);
+		persistentCliRef.current?.terminate();
+		persistentCliRef.current = null;
+		handleSearchSelectionChange({ ragSetting: saved.ragSetting, webSearch: saved.webSearch }, false, saved.model);
+		setMcpServers(saved.mcpServers);
+	};
+
 	// Handle slash command selection
 	const handleSlashCommand = (command: SlashCommand): string => {
 		// Track the current slash command for auto-apply logic
-		currentSlashCommandRef.current = command;
+		setSlashCommand(command);
 
 		// Save current settings before applying overrides (restored after message processing)
-		preSlashSettingsRef.current = {
+		preSlashSettingsRef.current ??= {
 			model: currentModel,
 			ragSetting: selectedRagSetting,
 			webSearch: webSearchEnabled,
-			vaultToolMode,
-			vaultToolNoneReason,
 			mcpServers: mcpServers.map(s => ({ ...s })),
 		};
 
@@ -1169,13 +1115,6 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		// Slash overrides are temporary and must not overwrite workspace preferences.
 		if (command.searchSelection !== null && command.searchSelection !== undefined) {
 			handleSearchSelectionChange(command.searchSelection, false, nextModel);
-		}
-
-		// Optionally change vault tool mode (null = keep current)
-		// Slash commands are input helpers, so vaultToolMode="none" uses "manual" reason (MCP unchanged)
-		if (command.vaultToolMode !== null && command.vaultToolMode !== undefined) {
-			setVaultToolMode(command.vaultToolMode);
-			setVaultToolNoneReason(command.vaultToolMode === "none" ? "manual" : null);
 		}
 
 		// A command may add one skill to the current chat selection.
@@ -1205,6 +1144,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		const fork = forkChatAt(messages, messageIndex);
 		if (!fork) return;
 		leaveCurrentChat();
+		clearSlashCommand();
 		clearOntologies();
 		const newChatId = generateChatId();
 		if (getChatSession().autoSaveDisabledByGrounding) restrictGroundingHistory(newChatId);
@@ -1229,6 +1169,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const startNewChat = () => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearSlashCommand();
 		clearOntologies();
 
 		setMessages([]);
@@ -1248,6 +1189,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const decryptAndLoadChat = async (chatId: string, password: string) => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearSlashCommand();
 		clearOntologies();
 		try {
 			const parsed = await decryptChat(chatId, password);
@@ -1277,6 +1219,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const loadChat = (history: ChatHistory) => {
 		if (liveCallRef.current) return;
 		leaveCurrentChat();
+		clearSlashCommand();
 		clearOntologies();
 		if (history.isEncrypted) {
 			// If password is cached, try to decrypt automatically
@@ -1339,7 +1282,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		options: { toolSupport: "full" | "codex" | "none"; webSearch?: boolean; imageGeneration?: boolean },
 	) => {
 		const { toolSupport, webSearch = false, imageGeneration = false } = options;
-		const requestedSkill = skillPath ?? currentSlashCommandRef.current?.skillPath ?? undefined;
+		const requestedSkill = skillPath ?? slashCommand?.skillPath ?? undefined;
 		const paths = getEffectiveSkillPathsForSend(requestedSkill);
 		const vaultTools = toolSupport === "none" ? [] : filterVaultToolsForMode(
 			getEnabledVaultTools({ allowWrite: true, allowDelete: true, ragSyncStatus: HOST_EXECUTES_RAG_SYNC_STATUS }),
@@ -1350,7 +1293,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		if (selectedRagSetting && !imageGeneration && allowRag) {
 			tools.push({ ...RAG_SEARCH_TOOL, description: `${RAG_SEARCH_TOOL.description} Selected index: ${selectedRagSetting}.` });
 		}
-		const supportsMcp = toolSupport === "full" && !(isGemma4(currentModel) && selectedRagSetting);
+		const supportsMcp = toolSupport === "full" && !gemmaRag;
 		const candidates = {
 			okfBundleIds: activeOkfBundleIds,
 			tools, skills: availableSkills.filter(skill => paths.includes(skill.folderPath)),
@@ -1360,7 +1303,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		const selected = imageGeneration ? { ...candidates, routed: false } : await routeChatCapabilities(candidates, {
 			availableSkills, availableOkfBundleIds: okfBundles.map(bundle => bundle.id),
 			// A command that names its MCP servers is a restriction routing must not widen.
-			availableServers: supportsMcp && currentSlashCommandRef.current?.enabledMcpServers == null ? mcpServers : [],
+			availableServers: supportsMcp && slashCommand?.enabledMcpServers == null ? mcpServers : [],
 			loadOkfIndexes: ids => loadOkfRoutingIndexes(plugin.app, getOkfRoot(), ids),
 			message, signal, history: limitConversationHistory([...(agent?.messages ?? messages), message], maxPreviousMessages).slice(0, -1),
 		}, plugin.settings).catch((error: unknown) => {
@@ -2773,6 +2716,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		if (agent && (!liveCallRef.current || agent !== liveAgentRef.current)) return;
 		if (!agent && liveCallRef.current) return;
 
+		const beforeCommand = preSlashSettingsRef.current;
 		try {
 			// Use API provider if in api-provider mode
 			if (isApiProviderMode) {
@@ -2798,20 +2742,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 
 			new Notice(t("chat.clientNotInitialized"));
 		} finally {
-			currentSlashCommandRef.current = null;
-			if (preSlashSettingsRef.current) {
-				const saved = preSlashSettingsRef.current;
-				preSlashSettingsRef.current = null;
-				setCurrentModel(saved.model);
-				if (persistentCliRef.current) {
-					persistentCliRef.current.terminate();
-					persistentCliRef.current = null;
-				}
-				handleSearchSelectionChange({ ragSetting: saved.ragSetting, webSearch: saved.webSearch }, false);
-				setVaultToolMode(saved.vaultToolMode);
-				setVaultToolNoneReason(saved.vaultToolNoneReason);
-				setMcpServers(saved.mcpServers);
-			}
+			if (beforeCommand && beforeCommand === preSlashSettingsRef.current) clearSlashCommand();
 		}
 	};
 
@@ -2910,7 +2841,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						setCurrentChatId(turn.session.myChatId);
 					} else {
 						isWebSearch = false;
-						handleSearchSelectionChange({ ragSetting: selectedRagSetting, webSearch: false }, !currentSlashCommandRef.current);
+						handleSearchSelectionChange({ ragSetting: selectedRagSetting, webSearch: false }, !slashCommand);
 					}
 				}
 
@@ -3528,6 +3459,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		const providers = getLiveProviders(plugin.settings.apiProviders);
 		if (!providers.length || isLoading || isCompacting) return;
 		leaveCurrentChat();
+		clearSlashCommand();
 		voiceConversation.end();
 		stopReadingAloud();
 		setShowHistory(false);
@@ -3744,6 +3676,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 						onMcpServerToggle={handleMcpServerToggle}
 						slashCommands={plugin.settings.slashCommands}
 						onSlashCommand={handleSlashCommand}
+						onClearSlashCommand={clearSlashCommand}
 						availableSkills={availableSkills}
 						activeSkillPaths={activeSkillPaths}
 						onToggleSkill={(folderPath) => {

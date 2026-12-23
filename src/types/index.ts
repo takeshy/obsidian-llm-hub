@@ -80,11 +80,6 @@ export interface McpAppUiResource {
 import type { VaultToolMode } from "obsidian-llm-hub-common/core";
 export type { VaultToolMode };
 
-// Reason why vault tools are set to "none"
-// "manual" = user manually turned off (MCP servers remain unchanged)
-// "cli" = CLI mode (MCP servers also disabled)
-export type VaultToolNoneReason = "manual" | "cli";
-
 // Independent search preferences used by Chat, slash commands and Discord. The
 // shared search selector reports this shape, so it is defined once in the library.
 import type { SearchSelection } from "obsidian-llm-hub-common/core";
@@ -327,6 +322,8 @@ export interface RagSetting extends HybridSearchOptions {
 
 // Workspace状態ファイル（.gemini-workspace.json）
 export interface WorkspaceState {
+  /** Last manual Chat selection. Model limits and command overrides are temporary. */
+  vaultToolMode?: VaultToolMode;
   selectedRagSetting: string | null;  // 現在選択中のRAG設定名
   webSearchEnabled: boolean;  // Remembered independently from the selected RAG setting
   selectedModel: ModelType | null;    // 現在選択中のモデル
@@ -367,6 +364,7 @@ export const DEFAULT_RAG_SETTING: RagSetting = {
 
 // デフォルトのWorkspace状態
 export const DEFAULT_WORKSPACE_STATE: WorkspaceState = {
+  vaultToolMode: "all",
   selectedRagSetting: null,
   webSearchEnabled: false,
   selectedModel: null,

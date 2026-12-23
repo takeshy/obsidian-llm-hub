@@ -50,7 +50,7 @@ Web検索は対応するGeminiテキストチャットとOpenAI・Anthropic・Gr
 ### Gemini 無料 API キーのヒント
 
 - **レート制限**はモデルごとで毎日リセット。別モデルに切り替えて作業を継続。
-- **Gemma 4** は Function Calling と RAG を同一リクエストで併用できません。RAG または Web Search が有効な場合、Vault ツールは自動的に無効になります。**CLI モデル**、**Ollama**、**OpenCode (Local)** は Vault ツールに非対応のため、ノート操作は**ワークフロー**（`note`、`note-read` など）または `{content}` / `{selection}` 変数を使用してください。**LM Studio / vLLM / AnythingLLM** のローカル LLM は、モデルが OpenAI 形式の Function Calling に対応していれば Vault ツールを利用可能 — 非対応モデルは初回利用時に自動検出されてマーカー方式のスキルモードにフォールバックします。
+- **Gemma 4** で RAG を有効にすると、Vault ツールは一時的にオフになります。Antigravity CLI、Claude CLI、ツール非対応のローカル LLM でも Vault ツールは使えません。
 
 ---
 
@@ -221,6 +221,8 @@ AI が Chat でノートを扱う際は Vault ツールを経由します。添�
 | **Vault: 読み取り専用** | ファイルを変更せず検索・読み取り | `read_note`、`read_timeline`、`search_notes`、`list_notes`、`list_folders`、`get_active_note_info` |
 | **Vault: オフ**     | Vault アクセスなし     | なし                              |
 
+チャットの Vault メニューで最後に選んだモードは、新規チャット、モデルの切り替え、チャットの開き直し、Obsidian の再起動後も維持されます。初期値は **全て** です。モデルの制約による一時的なオフや、スラッシュコマンドで指定したモードは保存されません。
+
 データベースアイコンのメニューにある **再送する過去メッセージ数 (0〜99)** は、手元の履歴を送るときに含める過去のメッセージ数です。**0** のときは前回の会話 ID を送らず、今回のメッセージとその添付だけを Gemini に渡します。**1〜99** のときは、直近のアシスタント応答に会話 ID があれば、会話が指定件数を超えていてもその ID で続きを送ります。メッセージごとにツール・スキルを自動選択した場合や、Google 検索の利用を許可してチャットの自動保存が無効になった場合も、会話 ID を引き継ぎます。設定はワークスペースに保存されます。
 
 **各モードの使い分け：**
@@ -230,19 +232,15 @@ AI が Chat でノートを扱う際は Vault ツールを経由します。添�
 - **Vault: 読み取り専用** - ノートの検索・読み取りだけを許可し、作成・編集・削除・名前変更を禁止します。外部MCPやスキルツールは、それぞれの権限設定に従います。
 - **Vault: オフ** - Vault へのアクセスが不要な場合に使用。
 
-**自動モード選択：**
+**モデルごとの Vault モード**
 
-| 条件                                  | デフォルトモード | 変更可能 |
-| ------------------------------------- | ---------------- | -------- |
-| CLI モデル（Antigravity/Claude/Codex CLI） | Vault: オフ      | 不可     |
-| ローカル LLM                          | Vault: オフ      | 不可     |
-| Gemma 4 + RAG/Web Search              | Vault: オフ      | 可（RAG/Web Search を無効にするとツールが再有効化） |
-| 通常                                  | Vault: 全て      | 可       |
+| 条件 | 使用するモード |
+| --- | --- |
+| Antigravity CLI、Claude CLI、ツール非対応のローカル LLM、画像生成モデル | オフ |
+| Gemma 4 で RAG が有効 | オフ。RAG を解除すると保存したモードに戻ります |
+| その他のテキストモデル（Codex CLI を含む） | 最後に選んだモード |
 
-**一部モードが強制される理由：**
-
-- **CLI モデル、Ollama、OpenCode (Local)**: OpenAI 形式の Function Calling に対応していないため、Vault ツールは使用できません。**LM Studio / vLLM / AnythingLLM** のローカル LLM はツール対応モデルであれば Vault ツールを利用可能です。モデルが初回のツール送信を拒否した場合は自動的にフラグが立ち、以降のターンはマーカーモードにフォールバックします（**設定 → ローカル LLM → ツールを再有効化** でフラグをクリアできます）。
-- **Gemma 4**: Function Calling と RAG は同一リクエストで併用できません。一方が有効な場合、もう一方は自動的に無効になります。
+ローカルモデルがツール呼び出しを拒否すると、LLM Hub はそのモデルでのツール利用を停止します。モデルやサーバーの変更後に再試行するには、**設定 → ローカル LLM → ツールを再有効化** を選択してください。
 
 **LLM の Vault ツール許可フォルダ:**
 
@@ -673,7 +671,7 @@ AI Discussion は、別プラグインの [Discussion Hub](https://github.com/ta
 | Gemini 3.5 Flash Lite | 最新の高速・低コストモデル、1Mコンテキスト |
 | Gemini 3 Pro (Image)     | Pro品質の画像生成、4K                          |
 | Gemini 3.1 Flash (Image) | 高速・低コストの画像生成 |
-| Gemma 4 | 無料、Function Calling と RAG/Web Search は排他的 |
+| Gemma 4 | 無料、Function Calling と RAG は排他的 |
 
 > **Thinking モード:** 対応するOpenAI / Gemini APIモデルでは、モデル選択欄の横で推論レベルを指定できます。`default`はプロバイダー既定、`none`は推論を無効化できるモデルで選択できます。完全に無効化できないGeminiモデルでは、対応する最低レベルを表示します。プロンプトのキーワードによる自動切り替えは行いません。
 

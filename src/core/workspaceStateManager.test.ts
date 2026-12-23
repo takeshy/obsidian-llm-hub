@@ -290,3 +290,32 @@ describe("WorkspaceStateManager RAG setting names and their index", () => {
     expect(harness.manager.workspaceState.selectedRagSetting).toBeNull();
   });
 });
+
+describe("Chat Vault mode", () => {
+  it.each(["none", "readOnly", "noSearch", "all"] as const)("restores %s on reload", async mode => {
+    const { manager, getContent } = createManager("{}");
+    await manager.loadWorkspaceState();
+    expect(manager.workspaceState.vaultToolMode).toBe("all");
+    manager.workspaceState.vaultToolMode = mode;
+    await manager.saveWorkspaceState();
+    await manager.selectModel("api:test:chat");
+    const reopened = createManager(getContent());
+    await reopened.manager.loadWorkspaceState();
+    expect(reopened.manager.workspaceState.vaultToolMode).toBe(mode);
+  });
+
+  it("prevents an earlier model save from overwriting a new restriction", async () => {
+    const { manager, adapter, getContent } = createManager("{}");
+    let release!: () => void;
+    const blocked = new Promise<boolean>(resolve => { release = () => resolve(true); });
+    adapter.exists.mockImplementationOnce(() => blocked);
+    const first = manager.selectModel("api:test:chat");
+    manager.workspaceState.vaultToolMode = "none";
+    const last = manager.saveWorkspaceState();
+    await vi.waitFor(() => expect(adapter.exists).toHaveBeenCalled());
+    expect(adapter.write).not.toHaveBeenCalled();
+    release();
+    await Promise.all([first, last]);
+    expect(JSON.parse(getContent())).toMatchObject({ selectedModel: "api:test:chat", vaultToolMode: "none" });
+  });
+});

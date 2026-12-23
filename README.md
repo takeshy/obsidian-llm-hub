@@ -50,7 +50,7 @@ Web search defaults to built-in search for supported Gemini text chats and offic
 ### Gemini Free API Key Tips
 
 - **Rate limits** are per-model and reset daily. Switch models to continue working.
-- **Gemma 4** cannot combine function calling with RAG in a single request. When RAG is active, vault tools are automatically disabled. **CLI models**, **Ollama**, and the **OpenCode local server** don't support vault tools (use **Workflows** with `note`, `note-read`, etc., or `{content}` / `{selection}` variables). **LM Studio / vLLM / AnythingLLM** local LLMs DO support vault tools when the underlying model supports OpenAI-style function calling — incompatible models are auto-detected on first use and downgraded to marker-based skill mode.
+- **Gemma 4** temporarily disables Vault tools when RAG is active. Vault tools are also unavailable with Antigravity CLI, Claude CLI, and local models without tool support.
 
 ---
 
@@ -221,6 +221,8 @@ When the AI handles notes in Chat, it uses Vault tools. Control which vault tool
 | **Vault: Read only** | Search and read without file changes | `read_note`, `read_timeline`, `search_notes`, `list_notes`, `list_folders`, `get_active_note_info` |
 | **Vault: Off** | No vault access | None |
 
+Chat remembers the last mode you chose in the Vault menu across new chats, model changes, reopening the view, and Obsidian restarts. The initial mode is **All**. Model restrictions and slash commands only override your choice temporarily.
+
 In the Database icon menu, **Past messages to resend (0-99)** sets how many earlier messages the plugin includes when sending local history. At **0**, Gemini receives only the current message and its attachments, without a previous interaction ID. At **1–99**, Gemini Interactions uses the latest assistant response’s ID when available, even if the conversation exceeds the selected count. This also applies when a turn uses automatic tool and skill selection or native Google Search has disabled local autosave for the chat. The value is saved for the workspace.
 
 **When to use each mode:**
@@ -230,19 +232,15 @@ In the Database icon menu, **Past messages to resend (0-99)** sets how many earl
 - **Vault: Read only** - Search and read notes without creating, editing, deleting, or renaming files. External MCP and skill tools retain their own permissions.
 - **Vault: Off** - Use when you don't need vault access at all.
 
-**Automatic mode selection:**
+**Vault mode by model**
 
-| Condition | Default Mode | Changeable |
-|-----------|--------------|------------|
-| CLI models (Antigravity/Claude/Codex CLI) | Vault: Off | No |
-| Local LLM | Vault: Off | No |
-| Gemma 4 + RAG/Web Search | Vault: Off | Yes (disabling RAG/Web Search re-enables tools) |
-| Normal | Vault: All | Yes |
+| Condition | Effective mode |
+| --- | --- |
+| Antigravity CLI, Claude CLI, local models without tool support, image generation models | Off |
+| Gemma 4 with RAG enabled | Off until you disable RAG |
+| Other text models, including Codex CLI | Last manual choice |
 
-**Why some modes are forced:**
-
-- **CLI models, Ollama, OpenCode (Local)**: These do not expose OpenAI-style function calling, so Vault tools cannot be used. **LM Studio / vLLM / AnythingLLM** local LLMs CAN use Vault tools when the loaded model supports tool calling; if a model rejects the first tools request, it is auto-flagged and falls back to marker mode for subsequent turns (clear the flag in **Settings → Local LLM → Re-enable tools**).
-- **Gemma 4**: Function calling and RAG cannot be combined in a single request. When one is active, the other is automatically disabled.
+If a local model rejects tool calls, LLM Hub remembers that restriction for the model. To retry after changing the model or server, choose **Settings → Local LLM → Re-enable tools**.
 
 **LLM vault tool folders:**
 
@@ -685,7 +683,7 @@ See the [Discussion Hub documentation](https://github.com/takeshy/obsidian-discu
 | Gemini 3.5 Flash Lite | Latest fast, low-cost model with 1M context |
 | Gemini 3 Pro (Image) | Pro image generation, 4K |
 | Gemini 3.1 Flash (Image) | Fast, low-cost image generation |
-| Gemma 4 | Free, function calling and RAG/Web Search are mutually exclusive |
+| Gemma 4 | Free, function calling and RAG are mutually exclusive |
 
 > **Thinking mode:** For supported OpenAI and Gemini API models, choose the reasoning effort beside the model picker. `default` leaves the choice to the provider, while `none` is available when the model can disable reasoning. Gemini models that cannot fully disable thinking expose their lowest supported effort instead. Prompts no longer change the effort automatically.
 
