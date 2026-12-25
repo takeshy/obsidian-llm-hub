@@ -921,7 +921,7 @@ Password-protect your chat history and workflow execution logs separately.
 
 2. After setup, toggle encryption for each log type:
    - **Encrypt AI chat history** - Encrypt chat conversation files
-   - **Encrypt workflow execution logs** - Encrypt workflow history files
+   - **Encrypt workflow execution logs** - Encrypt workflow history files. Runs that read encrypted files are saved only while this is on. Otherwise a notice asks you to turn it on.
 
 ![Encryption Settings](docs/images/setting_encryption.png)
 
