@@ -11,7 +11,7 @@
 - **Multi-Provider LLM Chat** - Use Gemini, OpenAI, Anthropic, OpenRouter, Grok, OpenCode Zen/Go, local LLMs, or CLI backends
 - **Live Voice Conversation** - Talk with Gemini or OpenAI, switch Live models independently of chat, and optionally read or write Vault notes and search a RAG index
 - **Vault Operations** - AI reads, writes, searches, and edits your notes with function calling (Gemini, OpenAI, Anthropic, OpenCode Zen/Go, and tools-capable local LLMs via LM Studio / vLLM / AnythingLLM)
-- **Workflow Builder** - Automate multi-step tasks with visual node editor and 25 node types
+- **Workflow Builder** - Automate multi-step tasks with visual node editor and 27 node types
 - **Dashboard Hub Integration** - Supply AI models, Chat, Base generation, and Workflow execution to the separate [Dashboard Hub](https://github.com/takeshy/obsidian-dashboard-hub) plugin
 - **Semantic Search (RAG)** - Local vector search with dedicated search tab, PDF preview, and result-to-chat flow
 - **[Ontologies](#ontologies)** - Check rules in chat or run saved tests locally, with or without an OKF bundle
@@ -555,12 +555,12 @@ nodes:
 
 ## Available Node Types
 
-25 node types are available for building workflows:
+27 node types are available for building workflows:
 
 | Category | Nodes |
 |----------|-------|
 | Variables | `variable`, `set` |
-| Control | `if`, `while` |
+| Control | `if`, `decision`, `ontology`, `while` |
 | LLM | `command` |
 | Data | `http`, `json`, `script`, `shell` |
 | Notes | `note`, `note-read`, `note-search`, `note-list`, `folder-list`, `open` |
@@ -570,6 +570,8 @@ nodes:
 | External | `mcp`, `obsidian-command` |
 | RAG | `rag-sync` |
 | Utility | `sleep` |
+
+The `ontology` node evaluates a vault ontology locally with onto-ts. It can branch on entailed, refuted or unknown and choose a single matching action from a list.
 
 > **For detailed node specifications and examples, see [Workflow Nodes](docs/okf/llm-hub-help/features/workflow-nodes.md)**
 

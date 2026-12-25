@@ -11,7 +11,7 @@
 - **マルチプロバイダー LLM チャット** - Gemini、OpenAI、Anthropic、OpenRouter、Grok、OpenCode Zen/Go、ローカル LLM、CLI バックエンドに対応
 - **ライブ音声会話** - Gemini／OpenAIと音声で会話。通常チャットと別のモデルを選び、Vaultの参照・書き込みやRAGを任意で利用可能
 - **Vault 操作** - AI が Function Calling でノートの読み書き・検索・編集を実行（Gemini、OpenAI、Anthropic、OpenCode Zen/Go、および LM Studio / vLLM / AnythingLLM 経由でツール対応モデルを使うローカル LLM）
-- **ワークフロービルダー** - ビジュアルノードエディタと 25 種類のノードでマルチステップタスクを自動化
+- **ワークフロービルダー** - ビジュアルノードエディタと 27 種類のノードでマルチステップタスクを自動化
 - **Dashboard Hub 連携** - 別プラグインの [Dashboard Hub](https://github.com/takeshy/obsidian-dashboard-hub) に AI モデル、チャット、Base 生成、ワークフロー実行機能を提供
 - **セマンティック検索（RAG）** - 専用検索タブ、PDF プレビュー、検索結果からチャットへの連携を備えたローカルベクトル検索
 - **[オントロジー](#オントロジー)** - 単体ノートや OKF バンドルのルールをチャットで使い、保存したテストを端末内で実行
@@ -556,20 +556,23 @@ nodes:
 
 ## 利用可能なノードタイプ
 
-24 種類のノードタイプでワークフローを構築できます：
+27 種類のノードタイプでワークフローを構築できます：
 
 | カテゴリ       | ノード                                                                 |
 | -------------- | ---------------------------------------------------------------------- |
 | 変数           | `variable`, `set`                                                      |
-| 制御           | `if`, `while`                                                          |
+| 制御           | `if`, `decision`, `ontology`, `while`                                  |
 | LLM            | `command`                                                              |
-| データ         | `http`, `json`, `script`                                               |
+| データ         | `http`, `json`, `script`, `shell`                                      |
 | ノート         | `note`, `note-read`, `note-search`, `note-list`, `folder-list`, `open` |
 | ファイル       | `file-explorer`, `file-save`                                           |
 | プロンプト     | `prompt-file`, `prompt-selection`, `dialog`                            |
 | 合成           | `workflow`                                                             |
 | 外部連携       | `mcp`, `obsidian-command`                                              |
+| RAG            | `rag-sync`                                                             |
 | ユーティリティ | `sleep`                                                                |
+
+`ontology`（オントロジー判定）で保管庫のルールをローカル実行できます。成立・反証・不明で分岐したり、複数の候補から一意に成立した行動を選んだりできます。
 
 > **詳細なノード仕様と実例は [Workflow Nodes](docs/okf/llm-hub-help/features/workflow-nodes.md) を参照してください**
 
