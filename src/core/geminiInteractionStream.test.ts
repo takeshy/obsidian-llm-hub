@@ -286,7 +286,7 @@ describe("external Web search integration", () => {
 
 
 describe("native Gemini search selection", () => {
-  it.each(["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon"])(
+  it.each(["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon", "gemini-4-helium", "gemini-helium"])(
     "passes Google Search alongside selected functions and returns required suggestions for %s", async model => {
       const html = "<div>Google search suggestions</div>";
       create.mockResolvedValue(events([
