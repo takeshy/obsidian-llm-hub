@@ -664,6 +664,10 @@ See the [Dashboard Hub documentation](https://github.com/takeshy/obsidian-dashbo
 
 ---
 
+# Accounting integration
+
+Configure Gemini Decision 2, Jev via OpenRouter or Jev via TypeSafe in LLM Hub. In Accounting, open **Settings → Accounting → Decisions API**, choose the model and account, then save. The plugin can classify manual entries, receipt items and CSV descriptions. LLM Hub handles the API request and keeps the key. Classification may incur charges. You can use this integration without installing Discussion Hub.
+
 # Discussion Hub Integration
 
 AI Discussion is provided by the separate [Discussion Hub](https://github.com/takeshy/obsidian-discussion-hub) plugin. When both plugins are enabled, LLM Hub supplies Discussion Hub with its configured API, CLI, and local text models. Models contributed by Gemini Helper and Local LLM Hub can participate in the same discussion.

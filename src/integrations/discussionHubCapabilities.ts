@@ -1,4 +1,7 @@
 import type { EventRef } from "obsidian";
+import { createDecisionCapabilities, GEMINI_DECISION_MODEL, type DecisionAccount, type DecisionCapabilities } from "obsidian-llm-hub-common/core";
+import { buildSdkFetch } from "src/core/providerFetch";
+import { JEV_MODEL } from "src/core/jevRagFilter";
 import { streamChatForModel } from "src/core/modelStreaming";
 import { listDashboardModels } from "src/integrations/dashboardHubCapabilities";
 import type { LlmHubPlugin } from "src/plugin";
@@ -6,7 +9,7 @@ import type { Attachment, Message, ModelType } from "src/types";
 
 interface DiscussionMessage { role: "user" | "assistant"; content: string; attachments?: DiscussionAttachment[] }
 interface DiscussionAttachment { name: string; mimeType: string; data: string; type?: "image" | "pdf" | "text" | "audio" | "video"; sourcePath?: string }
-interface DiscussionIntegration {
+interface DiscussionIntegration extends DecisionCapabilities {
   protocolVersion: 1;
   id: string;
   name: string;
@@ -35,6 +38,18 @@ function asAttachment(value: DiscussionAttachment): Attachment {
 
 export function registerDiscussionHubIntegration(plugin: LlmHubPlugin): void {
   const integration: DiscussionIntegration = {
+    ...createDecisionCapabilities(plugin, () => {
+      const accounts: DecisionAccount[] = [];
+      for (const { type, id, name, apiKey } of plugin.settings.apiProviders) {
+        if (type === "gemini") {
+          accounts.push({ id: `api:${id}:${GEMINI_DECISION_MODEL}`, name: `Gemini Decision 2 · ${name}`, provider: type, apiKey });
+        } else if (type === "openrouter") {
+          accounts.push({ id: `api:${id}:${JEV_MODEL}`, name: `Jev · OpenRouter · ${name}`, provider: type, apiKey });
+        }
+      }
+      accounts.push({ id: "jev:typesafe", name: "Jev · TypeSafe", provider: "jev", apiKey: plugin.settings.jevApiKey });
+      return accounts;
+    }, () => buildSdkFetch(plugin.settings.proxyUrl, plugin.settings.proxyBypass)),
     protocolVersion: 1,
     id: plugin.manifest.id,
     name: plugin.manifest.name,
@@ -58,7 +73,9 @@ export function registerDiscussionHubIntegration(plugin: LlmHubPlugin): void {
   workspace.trigger("discussion-hub:register-integration", integration);
   const republish = () => workspace.trigger("discussion-hub:register-integration", integration);
   plugin.settingsEmitter.on("workspace-state-loaded", republish);
+  plugin.settingsEmitter.on("settings-updated", republish);
   plugin.register(() => {
+    plugin.settingsEmitter.off("settings-updated", republish);
     plugin.settingsEmitter.off("workspace-state-loaded", republish);
     workspace.trigger("discussion-hub:unregister-integration", { id: integration.id, integration });
   });

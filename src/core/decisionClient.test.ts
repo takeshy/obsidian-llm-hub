@@ -22,7 +22,7 @@ describe("decision API choices", () => {
       expect(await evaluateDecision("Is the request urgent?", "Please help now", configured, { fetchImpl: request })).toBe(value);
       const [url, init] = request.mock.calls[0];
       expect(url).toBe(provider === "gemini" ? "https://generativelanguage.googleapis.com/v1beta/decisions"
-        : provider === "router" ? "https://openrouter.ai/api/alpha/decisions" : "https://api.typesafe.ai/v1/systemone");
+        : provider === "router" ? "https://openrouter.ai/api/v1/decisions" : "https://api.typesafe.ai/v1/systemone");
       const headers = new Headers(init?.headers);
       expect(headers.get("x-goog-api-key")).toBe(provider === "gemini" ? "gemini-key" : null);
       expect(headers.get("authorization")).toBe(provider === "gemini" ? null : `Bearer ${provider === "router" ? "router-key" : "jev-key"}`);

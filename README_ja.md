@@ -653,6 +653,10 @@ Kakeratta では担当 ID ごとに回答モデル、参照する Vault フォ�
 
 ---
 
+# Accounting 連携
+
+LLM Hub で Gemini Decision 2、OpenRouter 経由の Jev、TypeSafe の Jev を設定すると、**設定 → Accounting → Decisions API** で判定モデルを選択できます。手入力・レシート・CSV の科目とタグの判定に利用します。API キーは LLM Hub で管理し、Accounting には渡しません。判定サービスの利用料金がかかる場合があります。Discussion Hub のインストールは不要です。
+
 # Discussion Hub 連携
 
 AI Discussion は、別プラグインの [Discussion Hub](https://github.com/takeshy/obsidian-discussion-hub) が提供します。両方のプラグインを有効にすると、LLM Hub は Discussion Hub に設定済みの API、CLI、ローカルテキストモデルを提供します。Gemini Helper や Local LLM Hub が提供するモデルも同じ討論に参加できます。
