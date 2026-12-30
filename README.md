@@ -188,6 +188,8 @@ Select text in a note and focus an empty chat input to insert `{selection}` auto
 
 Attach files directly: Images (PNG, JPEG, GIF, WebP), PDFs, Text files
 
+Attaching a file or pasting an image inserts a reference such as `[Image 1]`, `[PDF 1]` or `[File 1]` at the cursor. For example, ask `Compare [Image 1] with [Image 2]`. Select an attachment chip to insert its reference again. Removing the chip also removes its references from the draft.
+
 Gemini can use an earlier PDF or image through its conversation ID. When the plugin resends local history, it includes attachments from the messages within the replay limit. With Ollama, images are sent directly and PDFs use their extractable text.
 
 ## Function Calling (Vault Operations)

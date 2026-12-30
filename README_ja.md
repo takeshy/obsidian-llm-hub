@@ -188,6 +188,8 @@ API仕様：[Tavily](https://docs.tavily.com/documentation/api-reference/endpoin
 
 ファイルを直接添付：画像（PNG, JPEG, GIF, WebP）、PDF、テキストファイル
 
+ファイルを添付するか画像を貼り付けると、カーソル位置に `[Image 1]`、`[PDF 1]`、`[File 1]` などの参照が入ります。例えば `[Image 1] と [Image 2] の違いを教えて` と書けます。添付チップを押すと同じ参照を再挿入できます。チップの × でファイルを外すと、その参照もすべて消えます。
+
 Gemini は会話 ID を使って、以前に添付した PDF や画像についての質問を続けられます。プラグインが履歴を再送するときは、指定した件数に含まれるメッセージの添付も送ります。Ollama では、画像はそのまま送信し、PDF は抽出できた本文を送ります。
 
 ## Function Calling（Vault 操作）

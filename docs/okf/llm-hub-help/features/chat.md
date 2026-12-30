@@ -10,6 +10,8 @@ timestamp: 2026-07-05T00:00:00Z
 
 Open chat from the ribbon, the command "LLM Hub: Open chat", or "LLM Hub: Toggle chat / editor". Enter sends a message, Shift+Enter inserts a newline, the stop button aborts generation, the plus button starts a new chat, and the history button loads previous chats.
 
+Attach files or paste images to insert highlighted references such as `[Image 1]`, `[PDF 1]` and `[File 1]` at the cursor. Select a chip to reuse its reference. Removing a chip clears its references and keeps the other numbers unchanged.
+
 The input remembers up to 100 sent user prompts in workspace state, so recall works across chats and Obsidian restarts. Up recalls an older prompt when the caret is on the first line, and Down advances when the caret is on the last line. This preserves normal Up/Down cursor movement within multiline text. Moving past the newest recalled prompt restores the unsent draft.
 
 Chat works with multiple backends: the Gemini API, OpenAI-compatible APIs (OpenAI, OpenRouter, Grok), the Anthropic API, CLI providers (Gemini CLI, Claude CLI, Codex CLI), and local LLM servers (Ollama, LM Studio, vLLM). Local servers using LM Studio, AnythingLLM, or vLLM endpoints support function-calling vault tools; the native Ollama API mode does not, so point Ollama at its OpenAI-compatible endpoint via the LM Studio framework to use tools.

@@ -1044,7 +1044,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 	const decodeAttachmentText = (attachment: Attachment): string | null => {
 		if (attachment.type !== "text") return null;
 		try {
-			return atob(attachment.data);
+			return new TextDecoder().decode(Uint8Array.from(atob(attachment.data), c => c.charCodeAt(0)));
 		} catch {
 			return null;
 		}
@@ -1160,8 +1160,7 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 		setStreamingContent("");
 		setStreamingThinking("");
 		setShowHistory(false);
-		inputAreaRef.current?.setInputValue(fork.draft.text);
-		if (fork.draft.attachments.length > 0) inputAreaRef.current?.addAttachments(fork.draft.attachments);
+		inputAreaRef.current?.restoreDraft(fork.draft);
 		inputAreaRef.current?.focus();
 		if (fork.history.length > 0) void saveCurrentChat(fork.history, { chatId: newChatId, session: null });
 	};
@@ -2509,7 +2508,10 @@ const Chat = forwardRef<ChatRef, ChatProps>(({ plugin, onToggleSidebarWidth, onR
 				if (plugin.settings.voiceChat.autoReadAloud) systemPrompt += buildReadAloudSystemPrompt();
 
 				// Build vault tools (same as Gemini path)
-				const allMessages = messagesForModel(limitConversationHistory([...(agent?.messages ?? messages), userMessage], maxPreviousMessages));
+				const allMessages = messagesForModel(
+					limitConversationHistory([...(agent?.messages ?? messages), userMessage], maxPreviousMessages),
+					{ inlineTextAttachments: true },
+				);
 				let tools = [...capabilities.tools];
 				const obsidianToolExecutor = createToolExecutor(plugin.app, {
 					beforeNoteWrite: confirmWritesFor(abortController),
